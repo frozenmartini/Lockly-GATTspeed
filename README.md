@@ -13,6 +13,10 @@ Not affiliated with or endorsed by Lockly.
 
 ## What you need
 
+- The lock: a **Lockly Visage Zeno Series, model `PGK728WRHK`**.
+
+  <img src="https://lockly.com/cdn/shop/files/PGK728WRHKSN_01_main_R1.webp?width=600" alt="Lockly Visage Zeno Series smart lock, model PGK728WRHK" width="240">
+
 - Home Assistant 2026.9 or later, with its **Bluetooth** integration working, and a Bluetooth
   radio in range of the lock. That can be the Home Assistant machine's own adapter, a USB dongle,
   or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near the
@@ -22,8 +26,9 @@ Not affiliated with or endorsed by Lockly.
 
 ## Install
 
-**HACS:** add this repository as a custom repository (type *Integration*), install
-**Lockly GATTspeed**, and restart Home Assistant.
+**HACS:** search for **Lockly GATTspeed** in HACS, download it, and restart Home Assistant.
+If it does not show up yet, add this repository to HACS as a custom repository (type
+*Integration*) first.
 
 **By hand:** copy `custom_components/lockly_gattspeed/` into your Home Assistant
 `custom_components/` folder and restart.
@@ -54,7 +59,7 @@ The lock entity shows:
 - **Unknown** if the lock did not answer. The command is never repeated automatically.
 
 Between commands nothing is read. A change made at the lock (keypad, fingerprint, key, the Lockly
-app, or the lock's own auto-lock) shows at the next command, or when Home Assistant restarts.
+app, or the lock's own auto-lock timer) shows at the next command, or when Home Assistant restarts.
 
 ## What is stored
 
@@ -76,8 +81,7 @@ If the lock's master code is changed later, remove the lock from Home Assistant 
 - **A recorded command cannot be replayed to open or close the door.** Each command carries a
   timestamp and the lock refuses a stale one. We checked this on the real lock: a command captured
   and sent again 5 seconds later, and again 30 seconds later, was refused both times and the bolt
-  did not move. (Verified on the PGK728WRHK; see the project's security notes for the details and
-  the limits of the test.)
+  did not move. (Checked on one model, the PGK728WRHK, at those two delays only.)
 - **Anyone who can use your Home Assistant can unlock your door.** That is where the real control
   sits — protect your Home Assistant accordingly.
 - **A lock or unlock is sent once and never retried**, whatever happens. If the lock does not
