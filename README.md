@@ -21,7 +21,10 @@ Not affiliated with or endorsed by Lockly.
   radio in range of the lock. That can be the Home Assistant machine's own adapter, a USB dongle,
   or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near the
   door. Signal strength matters more than anything else here; a proxy near the door is the
-  reliable choice.
+  reliable choice. A proxy on **ESPHome 2026.10.0 or later** lets go of a connect attempt the
+  moment it is told to; an older proxy still works, but an attempt it was told to give up can keep
+  that board busy for up to 20 seconds. Shelly devices acting as Bluetooth proxies can only
+  listen, so one of the radios above is still needed to connect.
 - The **Lockly account** the lock is registered to, for one sign-in at setup.
 
 ## Install
