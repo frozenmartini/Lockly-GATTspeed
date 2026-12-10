@@ -437,8 +437,7 @@ class AccessLogRecord:
             # a record whose date will not parse reports `when: null`, and
             # without this the reading is gone -- which is the one case where
             # anybody would want to see it. The field carries a timestamp and
-            # nothing else; there is no key material in it and nothing
-            # replayable.
+            # nothing else; there is no key material in it.
             "raw_when": list(self.raw_when),
         }
 

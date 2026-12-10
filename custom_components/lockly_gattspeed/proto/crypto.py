@@ -9,9 +9,8 @@ core requirement, which is why this integration ships `requirements: []`.
 AES mode is **ECB**, confirmed by disassembly of `libkey.so` (2026-09-19): a
 table-driven AES-128 round looped over independent 16-byte blocks, no IV and no
 chaining. The dispatcher is never handed a model id, firmware version or
-opcode, so every lock model runs byte-identical AES-128. ECB is a weak mode in
-general; it is what the lock implements, and the anti-replay story here rests
-on a plain timestamp rather than on the cipher (see the README's disclosure).
+opcode, so every lock model runs byte-identical AES-128. ECB is what the lock
+implements.
 """
 
 from __future__ import annotations

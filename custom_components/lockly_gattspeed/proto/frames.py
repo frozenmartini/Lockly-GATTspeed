@@ -363,9 +363,8 @@ def build_motor(caps: Capabilities, creds: Creds, *, lock: bool, access_code: st
     fields.append(("transport", bytes((TRANSPORT_HUB if hub else TRANSPORT_DIRECT_BLE,))))
 
     if caps.supports_timestamp:
-        # 8 bytes, little-endian, milliseconds since the Unix epoch. This is
-        # the entire anti-replay story, which is why the README has to
-        # disclose that a captured frame is plausibly replayable.
+        # 8 bytes, little-endian: milliseconds since the Unix epoch, this
+        # model's motor trailer.
         fields.append(("timestamp", ms.to_bytes(8, "little")))
     else:
         raise FieldError(
