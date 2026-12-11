@@ -98,4 +98,7 @@ Lockly app's own cloud sign-in constants (`cloud_keys.py`), which the app ships 
 
 ## License
 
-[MIT](LICENSE)
+The code is under the [MIT License](LICENSE). This README, its Marketplace version and every image in the
+repository, including the integration's icon and logo, are not: they may be displayed and copied for normal use,
+installation, development and contribution to this project, but not reused as the documentation or branding of
+another project. See [NOTICE.md](NOTICE.md).
