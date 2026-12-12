@@ -24,7 +24,7 @@ not a protocol fact.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone, tzinfo
 
 from .errors import ProtoError
 
@@ -219,6 +219,20 @@ OPEN_TYPES: dict[int, str] = {
     115: "alexa_unlock",
     116: "alexa_lock",
     117: "door_sensor_close",
+    # ── From the newer app, Lockly Home 1.5.7, 2026-09-29 ────────────────
+    # Lockly 3.3.4 stops at 117 and shows anything above as an app unlock.
+    # Home 1.5.7's `UnlockRecordAdapter` maps these by string hash (48664
+    # "118" .. 48691 "124", `:985-1018`) to the strings at `:1336` and
+    # `:1671-1699`. 118 was seen on this lock three times on 2026-09-28,
+    # after a factory reset left auto-lock checking the door sensor; the
+    # rest are the app's only. None of them moves the bolt.
+    118: "autolock_skipped_door_open",  # "Auto lock is disabled due to the door is Open"
+    119: "reverse_lock_enabled",  # "Enabled Electronic reverse lock"
+    120: "reverse_lock_disabled",  # "Disabled Electronic reverse lock"
+    121: "welcome_mode_enabled",  # "Welcome Mode enabled", the string 51 uses
+    122: "autolock_failed_door_not_closed",  # "Auto lock failed, please check if the door is closed."
+    123: "disabled_user_refused",  # "Disabled user attempted to unlock but failed"
+    124: "door_not_fully_closed",  # "The door isn't fully closed. Please close it to lock."
 }
 
 JAM_EVENTS = frozenset({37, 38})
@@ -239,14 +253,13 @@ a credential id and must not be resolved as one.
 with `PWD_ID_NONE` in every one of 15 observations, and none of the four is
 listed here. The set is what the application declares; the sentinel is what
 the lock sends. Do not use this set alone to decide whether there is an
-operator -- `has_actor` checks the value too, which is why it is right and
-this set is merely useful."""
+operator -- check the value too: `PWD_ID_NONE` is what the lock sends."""
 
 PWD_ID_NONE = 0xFFFF
 """All-ones u16: "no operator". Observed on every 4/41/42/80 record.
 
-Not the only sentinel-shaped value in the field. **`pwd_id == 0` is not
-understood** -- see `has_actor`."""
+Not the only sentinel-shaped value in the field. `pwd_id == 0` is a real user
+slot (the account owner, on the lock it was checked on), not a sentinel."""
 
 
 def event_name(open_type: int) -> str:
@@ -297,15 +310,13 @@ class AccessLogRecord:
 
     **Naive because the bytes are naive** -- the record carries six values and
     no zone, so this field reports exactly that and nothing more. It is not
-    the value to publish: use `when_utc()`, which is explicit about the offset
-    it applies.
+    the value to publish: use `when_utc()`, which is explicit about the zone
+    it reads it in.
 
-    The lock holds a fixed **offset**, not a zone. The cloud record carries
-    `tz` "-7:00" beside `tzId` "America/Los_Angeles", and it is the offset the
-    lock is given -- which is how the stamping frame moved to -8:00 while the
-    zone was still on -7:00, something a zone-aware clock could not do. So the
-    offset is an input a caller must supply, not a property this module can
-    infer."""
+    The lock's clock is the local time our own `0x1E` last wrote into it:
+    Home Assistant's local time (hardware, 2026-11-27, `research/lock-clock.md`).
+    So the stamp is read in Home Assistant's zone, and the lock's own offset
+    (`0x33`) is never asked (rework #65, 2026-12-04)."""
 
     raw_when: tuple[int, int, int, int, int, int]
     """`(yy, mm, dd, hh, mm, ss)` exactly as received, always populated."""
@@ -314,105 +325,23 @@ class AccessLogRecord:
     def name(self) -> str:
         return event_name(self.open_type)
 
-    def when_utc(self, offset_minutes: int) -> datetime | None:
-        """`when` as an aware UTC instant, given the lock's offset.
+    def when_utc(self, zone: tzinfo) -> datetime | None:
+        """`when` as an aware UTC instant, the stamp read in `zone`.
 
         **This is the value to publish.** Home Assistant renders an aware
         datetime in each viewer's own timezone; a naive one it cannot place at
-        all, and a local-looking string forces every consumer to guess.
+        all. `zone` is Home Assistant's own (`clock.home_zone`): the lock's
+        clock holds the local time our `0x1E` set (rework #65).
 
-        `offset_minutes` is the lock's, not the viewer's -- the two differ the
-        moment somebody opens the dashboard from another country. The
-        authoritative source is the cloud record's `tz` field (`"-7:00"`), read
-        once at setup alongside the credentials.
-
-        ⚠️ **A wrong offset produces a confident wrong instant**, and the
-        lock's frame has been observed to move by an hour mid-ring
-        (2026-09-21). Keep the naive `when` and the offset used beside any
-        stored conversion so a later correction can recompute rather than
-        guess; that is what the bench activity record does.
+        Fold 0: in the hour that repeats when daylight saving ends, a stamp is
+        read as the first of the two (an hour early if it was the second;
+        accepted by the owner, 2026-12-04). A stamp in the hour that is
+        skipped when it begins reads in the old offset, which is what the
+        lock's clock still holds until our next `0x1E`.
         """
         if self.when is None:
             return None
-        return (self.when - timedelta(minutes=offset_minutes)).replace(
-            tzinfo=timezone.utc)
-
-    @property
-    def has_actor(self) -> bool:
-        """Whether `pwd_id` is meaningful as a credential reference.
-
-        `pwd_id` is three namespaces wearing one coat -- a credential id, a
-        fingerprint/RFID sensor id, or a sentinel -- and which one depends on
-        `open_type`. The vendor app gets this wrong via an unsatisfiable guard
-        (`a == "11" && a == "10" && a == "1"`) and looks sensor ids up in the
-        credential table, where they collide with real users.
-
-        **Both tests, because either alone is wrong on this hardware.**
-        `NO_ACTOR` misses four open types the lock actually sends the sentinel
-        for, so the set alone would hand `0xFFFF` to a credential lookup --
-        the same class of mistake as the vendor's, reached from the other
-        side.
-
-        ⚠️ **True here does not mean the id resolves to a person yet.**
-        `pwdId == 0` is the **master code** -- `QueryPwdCmd.getMyLockerPwd`
-        returns the record whose id is 0, and `getAccessCode` skips that
-        record when listing access codes, so the host is deliberately not a
-        guest. Guest ids start at 1 (the vendor's own embedded vector has
-        host 0 and ten guests in 1..16), and this lock's `pwdId` is one byte:
-        `isSupportPwdId2Bytes()` is false for type 105.
-
-        **It is the user id. Settled 2026-09-21 against the cloud's own
-        credential registry**, which the account's device record carries as
-        `usrarr` and which lists every enrolled credential with its own
-        per-type index:
-
-            fingerprints  index 1,2,3 = owner   index 4,5 = the family user
-            faces         index 1     = owner   index 2   = the family user
-            access codes  index 1     = the family user (the owner's is the
-                                        master code and is not listed)
-
-        **None of those indices is what the log reports.** The owner's
-        fingerprint unlock logged `pwd_id` 0 while their fingers are 1, 2, 3;
-        their face unlock logged 0 while their face is 1; the family user's
-        keypad unlock logged 2 while their access code is index 1. Every one
-        of the three namespaces disagrees with the log, and the *user* id
-        agrees with all three -- owner 0, family user 2.
-
-        So the "three namespaces wearing one coat" warning belongs to the
-        **credential-query** command's `pwdId`, not to this field. Here the
-        number is the person's slot whatever they touched.
-
-        The id space is **partitioned by role, not densely allocated**: 0
-        Owner, 1 Sub Admin, 2+ Family/Guest, 52 total. The cloud record's
-        `secondAdm` reads `N` on this lock, which is why nothing has ever
-        logged 1.
-
-        **The lock does not know who anyone is.** It stores indices and
-        nothing else; every name in the vendor's UI comes from the app
-        matching those indices against its own account data. So the open
-        question is not "is this a person or a credential" -- it is *which
-        table a consumer would have to join against*, and the answer is never
-        "none". A record can be attributed only by something outside the lock.
-
-        ⚠️ **Which makes slot reuse a real hazard for attribution.** Delete a
-        user and add another into the same slot and every historical record
-        carrying that index silently re-attributes to the new occupant. The
-        lock has no way to notice; the index was never a person. Anything
-        built on this -- `changed_by` above all -- has to decide whether it is
-        naming who acted *then* or who holds the slot *now*, and those stop
-        agreeing the first time a credential is recycled.
-
-        Either way `pwd_id` does not name a person without a table this
-        integration does not fetch.
-
-        `relation_user_id` was 0 in all 66 records, so it settles nothing --
-        and since every id on a 52-user lock fits in one byte, the upper half
-        stays zero and the `0x94`/`0x7C` split stays unfalsifiable through
-        normal use. A consumer that resolves `pwd_id` to a person needs the
-        user-versus-credential question answered first; this property only
-        rules out the case where there is provably nobody.
-        """
-        return self.pwd_id != PWD_ID_NONE and self.open_type not in NO_ACTOR
+        return self.when.replace(tzinfo=zone).astimezone(timezone.utc)
 
     def to_log(self) -> dict[str, object]:
         """Decoded fields only -- there is nothing secret in a log record, but
@@ -444,7 +373,7 @@ class AccessLogRecord:
 
 @dataclass(frozen=True)
 class AccessLogPage:
-    """One page, plus the cursor arithmetic for the next request."""
+    """One page of the access log."""
 
     total: int
     """Records matching the requested window, across all pages."""
@@ -465,14 +394,6 @@ class AccessLogPage:
         than looping forever, and a zero-record reply ends immediately because
         `0 >= 0`."""
         return self.delivered >= self.total
-
-    @property
-    def next_cursor(self) -> int:
-        """`curSum + 1` -- a 1-based ordinal into the matching set.
-
-        Not `cursor + 1`, and not a page number. Getting this wrong re-reads
-        the first record of the page just delivered, forever."""
-        return self.delivered + 1
 
     def to_log(self) -> dict[str, object]:
         return {
@@ -520,19 +441,28 @@ def parse_access_log_page(plain: bytes) -> AccessLogPage:
                          records=records)
 
 
-def _record(raw: bytes) -> AccessLogRecord:
+def decode_when(raw: bytes) -> tuple[datetime | None, tuple[int, int, int, int, int, int]]:
+    """The six stamp bytes of a record, paged or one-shot, as a naive datetime
+    and as received.
+
+    Plain binary, not BCD: year 22 travels as 0x16, second 59 as 0x3B. A BCD
+    reading decodes 2026 as 2032 and 13:00 as 19:00. An impossible date gives
+    None and keeps the record (see `AccessLogRecord.when`)."""
     yy, mm, dd, hh, mi, ss = raw[0], raw[1], raw[2], raw[3], raw[4], raw[5]
     try:
-        # Plain binary, not BCD: year 22 travels as 0x16, second 59 as 0x3B.
-        # A BCD reading decodes 2026 as 2032 and 13:00 as 19:00.
         when = datetime(2000 + yy, mm, dd, hh, mi, ss)
     except ValueError:
         when = None
+    return when, (yy, mm, dd, hh, mi, ss)
+
+
+def _record(raw: bytes) -> AccessLogRecord:
+    when, raw_when = decode_when(raw)
     return AccessLogRecord(
         open_type=raw[6],
         pwd_id=int.from_bytes(raw[7:9], "little"),
         relation_user_id=int.from_bytes(raw[9:11], "little"),
         event_id=int.from_bytes(raw[11:13], "little"),
         when=when,
-        raw_when=(yy, mm, dd, hh, mi, ss),
+        raw_when=raw_when,
     )

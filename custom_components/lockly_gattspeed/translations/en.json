@@ -3,45 +3,702 @@
     "flow_title": "{name}",
     "step": {
       "bluetooth_confirm": {
-        "title": "Add {name}?",
-        "description": "Lockly GATTspeed controls this lock over Bluetooth. Next, sign in to your Lockly account once to fetch the lock's codes."
+        "title": "Add {name}",
+        "description": "{diagram}\n\nSet up {name}? Home Assistant hears it at {rssi} dBm, through {source}. Below about -85 dBm the connection can drop while the bolt is moving; an ESPHome Bluetooth proxy placed near the lock is the usual fix. Once it hears the lock, it is tried alongside the other radios that do, and the radios that connect fastest are tried first; there is nothing to set. The next step signs in to your Lockly account to read this lock's codes, then tries them on the lock before anything is saved."
       },
       "user": {
+        "title": "Add to Lockly GATTspeed",
+        "description": "Add another Lockly lock, set up this home's Lockly GATTspeed Paddock, or give a GATTspeed Sidecar its own card. The Paddock and the Sidecar are optional.",
+        "menu_options": {
+          "lock": "A Lockly lock",
+          "paddock": "Lockly GATTspeed Paddock (optional) -- which of your phones are home",
+          "sidecar": "GATTspeed Sidecar (optional) -- its own card: a reboot, the lock it serves if any, and its door"
+        }
+      },
+      "paddock": {
+        "title": "Lockly GATTspeed Paddock",
+        "description": "The Paddock keeps track of which of your household's phones are home. It listens for them through the Bluetooth radios Home Assistant already has. iPhones change their Bluetooth address every few minutes, so each phone is recognised by its Identity Resolving Key (IRK), which never changes.\n\nThere is one Paddock per home. After this, add each phone with **Add phone** on a GATTspeed Sidecar's row, on the integration's page."
+      },
+      "lock": {
         "title": "Choose a lock",
-        "description": "Lockly locks Home Assistant can hear over Bluetooth.",
+        "description": "{diagram}\n\nLocks currently in range, strongest signal first. The dBm figure is how well Home Assistant hears each one right now -- closer to zero is stronger, and below about -85 dBm the connection can drop while the bolt is moving. If yours is missing, operate it once so it advertises, then try again.",
         "data": {
           "address": "Lock"
         }
       },
       "cloud": {
         "title": "Sign in to Lockly",
-        "description": "Sign in with the Lockly account {name} is registered to. This is used once, to fetch the lock's codes. Your email, your password and the sign-in are not saved.",
+        "description": "{diagram}\n\nReads this lock's codes, and the names of the people on it, from your Lockly account. Your password itself is never saved or written to any log. Home Assistant keeps your email address and a one-way hash of the password -- the same thing the Lockly app keeps -- so it can read names again later without asking. The lock's codes do not expire. Controlling the lock over Bluetooth does not need the account; while *Cloud Notifications* is on in the options, the account also carries the lock's own reports to Home Assistant.",
         "data": {
-          "email": "Email",
+          "email": "Email address",
           "password": "Password"
+        },
+        "data_description": {
+          "email": "The email address you use in the Lockly app.",
+          "password": "Your Lockly account password."
         }
       },
       "pick_lock": {
         "title": "Which lock is {name}?",
-        "description": "Your Lockly account has more than one lock. Pick the one you are adding.",
+        "description": "Your account has more than one lock. Choose the one you are setting up -- its codes are then tried on it before anything is saved. The likeliest match is listed first.\n\n{notice}",
         "data": {
-          "lock": "Lock"
+          "lock_index": "Lock"
+        }
+      },
+      "pick_property": {
+        "title": "Which home is {name} in?",
+        "description": "Your Lockly account has more than one home. Choose the home this Home Assistant is for. Home Assistant works with the locks of one home, so the locks you add later are listed from this home only.\n\n{notice}",
+        "data": {
+          "property_index": "Home"
+        }
+      },
+      "sidecar": {
+        "title": "GATTspeed Sidecar",
+        "description": "The GATTspeed Sidecar is an ESP32 at a door. It can serve a lock, connecting to it only when Lockly GATTspeed asks, or it can serve no lock and only hear phones and judge who goes in and out of its door, such as a back door. Its card can reboot it and adds phones to the Paddock. Its Lock choice says which lock it serves or, on a board that serves no lock, which door contact sensor belongs to its door. One GATTspeed Sidecar serves one lock.\n\nOnly boards flashed with the GATTspeed Sidecar firmware are listed.",
+        "data": {
+          "board": "Board"
         }
       }
     },
     "error": {
-      "cloud_auth": "Lockly did not accept that email and password.",
-      "cloud_unreachable": "Could not reach Lockly. Check the connection and try again.",
-      "cloud_no_locks": "That Lockly account has no lock with usable codes.",
-      "cloud_bad_record": "Lockly sent codes for this lock that could not be used.",
-      "cloud_wrong_lock": "The lock did not accept those codes. They may belong to a different lock on your account.",
-      "cannot_connect": "Could not connect to the lock over Bluetooth. Move a Bluetooth radio or proxy closer to the lock and try again."
+      "cannot_connect": "Could not reach the lock. It may be out of range, or something else may be connected to it -- it accepts only one connection at a time.",
+      "cloud_auth": "Lockly did not accept that email address and password.",
+      "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
+      "cloud_no_locks": "That account signed in, but has no locks with usable codes on it.",
+      "cloud_bad_record": "The codes your account holds for that lock are not in a form this integration can use.",
+      "cloud_wrong_lock": "The lock rejected the codes for that entry -- it is probably a different lock. Choose another if your account has more than one."
     },
     "abort": {
       "already_configured": "This lock is already set up.",
-      "already_in_progress": "This lock is already being set up.",
-      "no_devices_found": "No Lockly lock is in range of Home Assistant's Bluetooth.",
-      "unsupported_model": "This lock model is not supported yet: {error}"
+      "no_devices_found": "No Lockly locks are in range.",
+      "unsupported_model": "This lock model is not supported yet: {error}",
+      "reauth_successful": "The lock's codes were updated.",
+      "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
+      "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy that can make connections, and this integration talks to the lock directly over Bluetooth. Add either a built-in or USB adapter -- in a container or Docker install it has to be passed through to Home Assistant -- or an ESPHome Bluetooth proxy placed near the lock.",
+      "paddock_exists": "This home already has a Lockly GATTspeed Paddock. Add phones to it with **Add phone** on a GATTspeed Sidecar's row, on the integration's page.",
+      "already_in_progress": "The Lockly GATTspeed Paddock is already being set up.",
+      "no_sidecars": "No GATTspeed Sidecar without a card was found. Flash the GATTspeed Sidecar firmware onto an ESP32 and add it to Home Assistant's ESPHome integration first.",
+      "not_enabled": "This feature is not available in this installation."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lockly GATTspeed options",
+        "description": "{diagram}",
+        "menu_options": {
+          "door_contact": "Door contact sensor",
+          "autolock": "Auto-lock",
+          "dispatch": "Dispatch: phone notifications",
+          "names": "Sync names from the Lockly app",
+          "apple_home": "Apple Home",
+          "push": "Cloud Notifications"
+        }
+      },
+      "door_contact": {
+        "title": "Door contact sensor",
+        "description": "A door or window contact sensor already in Home Assistant, fitted to this door. The lock cannot tell when its door is opened by hand; the contact can. With one set, the lock's state is read when the door moves instead of on a timer, and the activity log can say who opened it. Leave empty to use no contact.",
+        "data": {
+          "door_contact": "Door contact"
+        },
+        "data_description": {
+          "door_contact": "Any binary sensor with device class door, opening or garage door. Its own state and history stay exactly as they are; this integration only listens to it."
+        }
+      },
+      "autolock": {
+        "title": "Auto-lock",
+        "description": "The Home Assistant auto-lock: lock the door automatically once the door contact says it is shut. Reopening the door before the time is up cancels it, and nothing is sent if the door is already locked by then. If sending the lock command fails, Home Assistant tries again, waiting longer each time (5 seconds, then doubling), until the door is locked, someone unlocks it, the door opens or the contact stops answering. No notice is shown if the last try fails.\n\nThis needs a door contact sensor, and it only works while Home Assistant is running and the lock is reachable over Bluetooth. Keep the lock's own auto-lock switched on as the fallback for when it is not. In the Lockly app's auto-lock menu, choose \"Automation\" (Auto-Detection Locking): the lock then locks only when its own door sensor sees the door close. The \"Auto lock\" choice instead starts a timer at each unlock and locks when it runs out, which can be before anyone has reached the door, so treat it as a fallback only.\n\n{warning}",
+        "data": {
+          "autolock_delay": "Lock the door"
+        },
+        "data_description": {
+          "autolock_delay": "How long after the door closes to lock it."
+        }
+      },
+      "dispatch": {
+        "title": "Dispatch",
+        "description": "Dispatch is what goes out when this lock is locked or unlocked: the automation event, and a notification on the phones chosen here, such as \"Front Door: Mary unlocked by PIN pad\". The notification may come a few seconds after the automation event, because it can wait for the person's name. Which ways of locking and unlocking notify a phone is chosen with the Phone switches on this lock's Dispatch device; each starts off, so no phone is notified until one is turned on. Leave empty to choose no phone.",
+        "data": {
+          "notify_phones": "Phones"
+        },
+        "data_description": {
+          "notify_phones": "Phones with the Home Assistant app. Each one is listed by the notify entity the app made for it."
+        }
+      },
+      "names": {
+        "title": "Sync names from the Lockly app",
+        "description": "Reads the names of the people on this lock -- you, a sub-admin, and family members -- as they appear in the Lockly app, using the Lockly sign-in stored with this lock. The lock's activity then shows their first name instead of a number. The lock's name in the Lockly app is copied to this card and its devices, unless you renamed them here. Press Submit to read them now; do it again after adding or removing someone in the app."
+      },
+      "names_credentials": {
+        "title": "Sync names from the Lockly app",
+        "description": "Reads the names of this lock's PINs, fingerprints, eBadges and RFID cards as they appear in the Lockly app, using the Lockly sign-in stored with this lock. The lock's activity then shows the name instead of a number. The lock's name in the Lockly app is copied to this card and its devices, unless you renamed them here. Press Submit to read them now; do it again after adding, removing or renaming a PIN, fingerprint, eBadge or RFID card in the app."
+      },
+      "names_signin": {
+        "title": "Sign in to Lockly for names",
+        "description": "No Lockly sign-in is stored for this lock, or the stored one stopped working. Sign in to read the names of the people on this lock. Your password itself is never saved; Home Assistant keeps your email address and a one-way hash of the password, as the Lockly app does, so next time needs no form.",
+        "data": {
+          "email": "Email address",
+          "password": "Password"
+        }
+      },
+      "names_signin_credentials": {
+        "title": "Sign in to Lockly for names",
+        "description": "No Lockly sign-in is stored for this lock, or the stored one stopped working. Sign in to read the names of this lock's PINs, fingerprints, eBadges and RFID cards. Your password itself is never saved; Home Assistant keeps your email address and a one-way hash of the password, as the Lockly app does, so next time needs no form.",
+        "data": {
+          "email": "Email address",
+          "password": "Password"
+        }
+      },
+      "apple_home": {
+        "title": "Apple Home",
+        "description": "{picture}\n\n{state}\n\nA lock paired to Apple Home announces every change of its bolt over Bluetooth, for Apple's own hubs: a turn by hand, a key, the lock's own auto-lock, or a command from the Home app. Lockly GATTspeed listens for that announcement. It shows the new bolt position at once and, when an Apple hub holds the pairing, lets go of the lock so the hub can read it, then reads the lock's history once the hub has finished, so Home Assistant shows who moved the bolt within seconds. If the lock is paired to Home Assistant's own HomeKit Device integration rather than to an Apple hub, no hub reads the lock, so Lockly GATTspeed keeps its connection through a change.\n\nNothing is sent to Apple and nothing of Apple's is decrypted: the announcement only says that something changed, and the lock's own history says what. There is nothing to switch here: Lockly GATTspeed follows the lock itself, and acts only while the lock says it is paired to Apple Home."
+      },
+      "push": {
+        "title": "Cloud Notifications",
+        "description": "{notice}Hear this lock through your Lockly account. The lock tells the Lockly cloud when it locks or unlocks, and Home Assistant listens in two ways: to the lock's own Wi-Fi reports, and to the notification the Lockly app would show on a phone. So a lock or unlock from the Lockly app, a code, a finger, a face or the key shows at once, the automation event says who it was when Lockly names the person, and Home Assistant's own commands are confirmed without a second read. It needs the lock's own Wi-Fi set up, the account signed in, and the lock's notifications switched on in the Lockly app.\n\nTo receive the notifications, Home Assistant registers with Google and with Lockly as one more device on your account, as a phone with the Lockly app does. Nothing is sent to the lock. It takes effect when you save, with no restart. Turn it off and everything works as before, over Bluetooth alone.",
+        "data": {
+          "push": "Receive this lock's cloud notifications"
+        }
+      }
+    },
+    "selector": {
+      "autolock_delay": {
+        "options": {
+          "off": "Disabled",
+          "0": "As soon as the door closes",
+          "5": "5 seconds after the door closes",
+          "10": "10 seconds after the door closes",
+          "15": "15 seconds after the door closes",
+          "20": "20 seconds after the door closes",
+          "30": "30 seconds after the door closes",
+          "45": "45 seconds after the door closes",
+          "60": "1 minute after the door closes",
+          "90": "1 minute 30 seconds after the door closes",
+          "120": "2 minutes after the door closes",
+          "180": "3 minutes after the door closes",
+          "300": "5 minutes after the door closes"
+        }
+      }
+    },
+    "error": {
+      "cloud_auth": "Lockly did not accept that email address and password.",
+      "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
+      "not_loaded": "The lock is not running in Home Assistant right now, so there is nowhere to save the names. Try again once it has started.",
+      "names_lock_not_found": "That account signed in, but this lock is not on it.",
+      "names_unreadable": "That account signed in, but Lockly did not return the list of people for this lock. Try again later.",
+      "credential_names_unreadable": "That account signed in, but Lockly did not return the names of this lock's PINs, fingerprints, eBadges and RFID cards. Try again later.",
+      "stored_login_rejected": "Lockly no longer accepts the sign-in stored for this lock. Sign in again below."
+    },
+    "abort": {
+      "names_updated": "Names updated for {count} people.",
+      "credential_names_updated": "Names updated. PINs: {pins}, fingerprints: {fingerprints}, eBadges: {ebadges}, RFID cards: {rfid_cards}.",
+      "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
+      "autolock_needs_contact": "The Home Assistant auto-lock needs a door contact, and this lock has none. Choose a door contact first. A delay saved earlier is kept and takes effect again once a contact is set."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "link": {
+        "name": "Link"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "radio": {
+        "name": "Radio"
+      },
+      "logbook": {
+        "name": "Logbook"
+      },
+      "radio_activity": {
+        "name": "Radio activity"
+      },
+      "rssi_raw": {
+        "name": "{board} Raw RSSI",
+        "state_attributes": {
+          "board": {
+            "name": "Board"
+          }
+        }
+      },
+      "rssi_max_3s": {
+        "name": "{board} Max RSSI",
+        "state_attributes": {
+          "board": {
+            "name": "Board"
+          }
+        }
+      },
+      "rssi_median_1s": {
+        "name": "{board} RSSI",
+        "state_attributes": {
+          "board": {
+            "name": "Board"
+          }
+        }
+      },
+      "adverts": {
+        "name": "{board} Adverts",
+        "state_attributes": {
+          "board": {
+            "name": "Board"
+          }
+        }
+      },
+      "last_used_by": {
+        "name": "Last used by",
+        "state": {
+          "no_name": "No name"
+        }
+      }
+    },
+    "switch": {
+      "auto_unlock": {
+        "name": "Auto Unlock"
+      },
+      "report_log": {
+        "name": "Report Log",
+        "state_attributes": {
+          "file": {
+            "name": "File"
+          },
+          "folder": {
+            "name": "Folder"
+          }
+        }
+      }
+    },
+    "device_tracker": {
+      "paddock": {
+        "name": "Paddock"
+      }
+    },
+    "button": {
+      "reboot": {
+        "name": "Reboot"
+      }
+    },
+    "select": {
+      "lock": {
+        "name": "Lock",
+        "state": {
+          "none": "Not chosen"
+        }
+      }
+    },
+    "event": {
+      "auto_gattspeed_press": {
+        "name": "Auto Unlock connect press",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "triggered": "Triggered",
+              "switch_off": "Switch off, nothing sent"
+            }
+          }
+        }
+      },
+      "auto_unlock_press": {
+        "name": "Auto Unlock press",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "triggered": "Triggered",
+              "switch_off": "Switch off, nothing sent"
+            }
+          }
+        }
+      },
+      "lock_events": {
+        "name": "Lockly C events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "unlocked_keypad": "Unlocked by PIN pad",
+              "unlocked_oac": "Unlocked by OAC",
+              "unlocked_fingerprint": "Unlocked by Fingerprint",
+              "unlocked_card": "Unlocked by RFID card",
+              "unlocked_ebadge": "Unlocked by eBadge",
+              "unlocked_face": "Unlocked by Face ID",
+              "unlocked_multi_tier": "Unlocked by Multi-Tier Verification",
+              "unlocked_twin_credential": "Unlocked by Twin Credential",
+              "unlocked_duress": "Unlocked by Duress",
+              "unlocked_sub_admin": "Unlocked by Sub Admin",
+              "unlocked_alexa": "Unlocked by Alexa",
+              "unlocked_google": "Unlocked by Google",
+              "unlocked_app": "Unlocked by Lockly app",
+              "unlocked_hand": "Unlocked by hand",
+              "unlocked_exit_button": "Unlocked by Exit Button",
+              "unlocked_home_key": "Unlocked by Home Key",
+              "unlocked_home_app": "Unlocked by Home App",
+              "unlocked_zwave": "Unlocked by Z-Wave",
+              "unlocked_ha_command": "Unlocked by Home Assistant",
+              "unlocked_auto_unlock": "Unlocked by Auto Unlock",
+              "unlocked_other": "Unlocked another way",
+              "locked_keypad": "Locked by PIN pad",
+              "locked_app": "Locked by Lockly app",
+              "locked_hand": "Locked by hand",
+              "locked_lock_buttons": "Locked by touchscreen",
+              "locked_hardware_autolock": "Auto locked by hardware",
+              "locked_ebadge": "Locked by eBadge",
+              "locked_alexa": "Locked by Alexa",
+              "locked_google": "Locked by Google",
+              "locked_home_key": "Locked by Home Key",
+              "locked_home_app": "Locked by Home App",
+              "locked_zwave": "Locked by Z-Wave",
+              "locked_ha_command": "Locked by Home Assistant",
+              "locked_ha_autolock": "Auto locked by Home Assistant",
+              "locked_auto_unlock": "Locked by Auto Unlock",
+              "locked_other": "Locked another way"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_connected": {
+      "message": "The lock could not be reached, so the command was not sent: {error}"
+    },
+    "rejected": {
+      "message": "The lock refused the command and the bolt did not move: {error}"
+    },
+    "command_failed": {
+      "message": "The command failed, so the bolt's position may be unknown: {error}"
+    },
+    "credentials_rejected": {
+      "message": "The lock refused the command, so it did not run: {error}"
+    },
+    "not_sent": {
+      "message": "The command could not be built for this lock model and was not sent: {error}"
+    },
+    "unlock_not_done": {
+      "message": "The lock could not be unlocked within {seconds} s after {tries}: {error}"
+    },
+    "sidecar_reboot_refused": {
+      "message": "The GATTspeed Sidecar did not reboot: {error}"
+    },
+    "not_enabled": {
+      "message": "This feature is not available in this installation, so it was not set up."
+    }
+  },
+  "issues": {
+    "login_rejected": {
+      "title": "Lockly account sign-in stopped working",
+      "description": "Lockly refused the sign-in saved for your account ({reason}), so Home Assistant has stopped using it for all of your Lockly locks. The locks themselves are not affected: locking, unlocking and their state all work over Bluetooth without the account. To fix it once for every lock, open the options of any one of them that is running (a lock that is disabled or not loaded cannot do it), choose \"Sync names from the Lockly app\" and sign in. The new sign-in is saved for the whole account and this notice clears."
+    },
+    "push_switches_off": {
+      "title": "{name}: Lockly notification settings need a change",
+      "description": "Home Assistant hears this lock's changes through the notifications the lock sends to your Lockly account. These settings on the lock stop or delay them: {settings}. Changes that would have come this way are read from the lock instead, a little later.",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Lockly notifications",
+            "description": "These settings on the lock stop or delay its notifications: {settings}.",
+            "menu_options": {
+              "turn_on": "Correct the settings for me",
+              "myself": "I'll change them in the Lockly app"
+            },
+            "menu_option_descriptions": {
+              "turn_on": "{fix}"
+            }
+          }
+        },
+        "abort": {
+          "not_loaded": "The lock is not running in Home Assistant right now. Try again once it has started.",
+          "unreachable": "The lock could not be reached, so nothing was changed. Try again in a minute.",
+          "still_wrong": "The lock was asked, but these are still wrong: {settings}. Change them in the Lockly app, or try again.",
+          "not_confirmed": "The lock was asked to change them, but did not answer the check that followed. The next check updates this notice, or try again in a minute."
+        }
+      }
+    },
+    "fcm_missing": {
+      "title": "{lock}: no notifications from the Lockly Cloud Notification Server",
+      "description": "{lock}'s last 3 changes came over Wi-Fi without a notification from the Lockly Cloud Notification Server. Locking, unlocking and the lock's state are not affected; only the person's name on an event or a phone notification can be missing or late.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Check the Lockly Cloud Notification Server?",
+            "description": "Home Assistant has not heard from the Lockly Cloud Notification Server for {lock}'s last 3 changes. Check whether the server still has {lock}'s subscription?\n\nThis check goes over the internet to Lockly's cloud server, using your saved Lockly sign-in.",
+            "submit": "Check"
+          },
+          "subscribe": {
+            "title": "Subscription missing",
+            "description": "The Lockly Cloud Notification Server no longer has {lock}'s subscription, so it sends Home Assistant nothing for this lock. Subscribe again?",
+            "submit": "Subscribe"
+          },
+          "server_ok": {
+            "title": "The server is working",
+            "description": "The Lockly Cloud Notification Server still has {lock}'s subscription, so the server seems to be working, but it has stopped sending {lock}'s notifications. Check that {lock}'s time zone is set correctly in the Lockly app.",
+            "submit": "OK"
+          }
+        },
+        "abort": {
+          "not_loaded": "The lock is not running in Home Assistant right now. Try again once it has started.",
+          "unreachable": "Could not reach the Lockly Cloud Notification Server. Try again later.",
+          "not_added": "Could not subscribe {lock} again. Try again later.",
+          "not_in_hub": "Cloud Notifications is not running for {lock}, so there is nothing to check."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "phone": {
+      "entry_type": "Phone"
+    },
+    "sidecar_phone": {
+      "entry_type": "Phone",
+      "initiate_flow": {
+        "user": "Add phone"
+      },
+      "step": {
+        "user": {
+          "title": "Add a phone",
+          "description": "Choose the kind of phone. An iPhone or another Apple device pairs with this GATTspeed Sidecar for a moment and hands over its key. An Android phone is recognised by the beacon its Home Assistant Companion app sends. Either way, the phone goes into the Lockly GATTspeed Paddock.",
+          "menu_options": {
+            "apple": "Apple device: pair it with this Sidecar",
+            "android": "Android phone: by its Home Assistant Companion app"
+          }
+        },
+        "apple": {
+          "title": "Name this phone",
+          "description": "Its home/away entity is named after it, followed by \"Paddock\": \"Alex iPhone\" becomes device_tracker.alex_iphone_paddock.\n\nNext, the Sidecar lets one phone pair with it for {minutes} minutes; the phone hands over its key, the Sidecar keeps nothing, and the phone goes into the Lockly GATTspeed Paddock. If this phone has paired with a Sidecar before, first open Settings → Bluetooth on it, tap the old entry and choose Forget This Device.",
+          "data": {
+            "name": "Name"
+          },
+          "data_description": {
+            "name": "For example \"Alex iPhone\"."
+          }
+        },
+        "android": {
+          "title": "Add an Android phone",
+          "description": "Android changes the phone's Bluetooth address, so the phone is recognised by a beacon the Home Assistant Companion app sends instead. In the Companion app's sensors, turn on the BLE Transmitter and copy its UUID here. Keep it private: anyone who has it can follow that phone. Its entity is named after the phone, followed by \"Paddock\".",
+          "data": {
+            "name": "Name",
+            "beacon": "Beacon UUID",
+            "beacon_major": "Major (optional)",
+            "beacon_minor": "Minor (optional)"
+          },
+          "data_description": {
+            "name": "For example \"Sam Pixel\".",
+            "beacon": "The UUID the BLE Transmitter shows, with or without dashes.",
+            "beacon_major": "Only if two phones share a UUID. Leave empty to match any.",
+            "beacon_minor": "Only if two phones share a UUID and major. Leave empty to match any."
+          }
+        }
+      },
+      "progress": {
+        "pairing": "On the iPhone, open Settings → Bluetooth and tap **{board}**, then **Pair**. This waits up to {minutes} minutes. Lock and unlock still work meanwhile, through Home Assistant's own Bluetooth."
+      },
+      "abort": {
+        "phone_added": "{name} is in the Lockly GATTspeed Paddock. The Sidecar kept nothing of it; on the phone you can forget the Sidecar's Bluetooth entry.",
+        "no_paddock": "Set up the Lockly GATTspeed Paddock first: phones are kept there.",
+        "board_offline": "The GATTspeed Sidecar isn't answering. Check that it is powered and online in the ESPHome integration.",
+        "needs_reflash": "This GATTspeed Sidecar's firmware can't pair phones yet. Install the latest GATTspeed Sidecar firmware on it first (2026.10.4.2 or newer, which also lets a board be set to serve phones only).",
+        "board_busy": "The GATTspeed Sidecar is busy with the lock right now. Try again in a moment.",
+        "pairing_not_started": "The GATTspeed Sidecar didn't open its pairing window: {error}",
+        "timed_out": "No phone paired with {board} in time. Try again, and tap the name exactly as shown.",
+        "no_irk": "The phone paired but didn't hand over its key. On the phone, forget {board} in Settings → Bluetooth, then try again.",
+        "pairing_failed": "The pairing failed (Bluetooth reason {reason}). On the phone, forget {board} in Settings → Bluetooth, then try again.",
+        "irk_mismatch": "The key the phone handed over didn't match the phone that paired, so it wasn't kept. Try again.",
+        "already_in_paddock": "This phone is already in the Paddock, as {name}.",
+        "not_enabled": "This feature is not available in this installation.",
+        "android_phone_added": "{name} is in the Lockly GATTspeed Paddock. Keep the BLE Transmitter turned on in the Companion app, so the phone can be heard."
+      },
+      "error": {
+        "name_required": "Enter a name for the phone.",
+        "name_taken": "Another phone in the Paddock already has this name.",
+        "beacon_not_valid": "That isn't a beacon UUID. It should be 32 hexadecimal characters, with or without dashes.",
+        "beacon_taken": "Another phone in the Paddock already answers to this beacon."
+      }
+    }
+  },
+  "triggers": {
+    "door_unlocked": {
+      "name": "Lockly A: Door unlocked",
+      "description": "Type A, one trigger for each thing that happens. When a lock is unlocked, by the person and the way you choose.",
+      "fields": {
+        "person": {
+          "name": "Who",
+          "description": "Leave empty for anyone."
+        },
+        "method": {
+          "name": "How",
+          "description": "Leave empty for every way."
+        }
+      }
+    },
+    "door_locked": {
+      "name": "Lockly A: Door locked",
+      "description": "Type A, one trigger for each thing that happens. When a lock is locked, by the person and the way you choose.",
+      "fields": {
+        "person": {
+          "name": "Who",
+          "description": "Leave empty for anyone."
+        },
+        "method": {
+          "name": "How",
+          "description": "Leave empty for every way."
+        }
+      }
+    },
+    "phone_arrived": {
+      "name": "Lockly A: Phone arrived home",
+      "description": "Type A, one trigger for each thing that happens. When the Paddock marks a phone home."
+    },
+    "phone_left": {
+      "name": "Lockly A: Phone left home",
+      "description": "Type A, one trigger for each thing that happens. When the Paddock marks a phone away."
+    },
+    "auto_unlock_connect_press": {
+      "name": "Lockly A: Auto Unlock connect press",
+      "description": "Type A, one trigger for each thing that happens. When an arriving phone makes Auto Unlock connect to the lock, with the phone's Auto Unlock switch on."
+    },
+    "auto_unlock_press": {
+      "name": "Lockly A: Auto Unlock press",
+      "description": "Type A, one trigger for each thing that happens. When Auto Unlock asks the lock to unlock for an arriving phone, with the phone's Auto Unlock switch on."
+    },
+    "all_in_one": {
+      "name": "Lockly B: All in one",
+      "description": "Lockly type B, one trigger for everything. Pick what happened, then which lock or phone, how and who.",
+      "fields": {
+        "what": {
+          "name": "What happened",
+          "description": "One thing."
+        },
+        "lock": {
+          "name": "Which lock",
+          "description": "Leave empty for every lock."
+        },
+        "phone": {
+          "name": "Which phone",
+          "description": "Leave empty for every phone."
+        },
+        "method": {
+          "name": "How",
+          "description": "Leave empty for every way."
+        },
+        "person": {
+          "name": "Who",
+          "description": "Type each name as the Logbook entry shows it. Leave empty for anyone."
+        }
+      }
+    },
+    "dispatch_automation": {
+      "name": "Lockly Dispatch Automation",
+      "description": "When a lock is locked or unlocked, by the person and the way you choose.",
+      "fields": {
+        "action": {
+          "name": "Locked / Unlocked",
+          "description": "Leave empty for both."
+        },
+        "person": {
+          "name": "Who",
+          "description": "Leave empty for anyone."
+        },
+        "method": {
+          "name": "How",
+          "description": "Leave empty for every way the door is used. The two Auto Unlock presses run it only when chosen."
+        }
+      }
+    }
+  },
+  "conditions": {
+    "last_used_by": {
+      "name": "Lockly last used by",
+      "description": "Type D, a condition. True when the last person to use the lock is one you choose.",
+      "fields": {
+        "person": {
+          "name": "Who",
+          "description": "One or more people."
+        },
+        "method": {
+          "name": "How",
+          "description": "Leave empty for every way."
+        }
+      }
+    },
+    "phone_home": {
+      "name": "Lockly phone is home",
+      "description": "Type D, a condition. True when the Paddock has the phone home."
+    }
+  },
+  "selector": {
+    "method": {
+      "options": {
+        "keypad": "PIN pad",
+        "oac": "OAC",
+        "fingerprint": "Fingerprint",
+        "card": "RFID card",
+        "ebadge": "eBadge",
+        "face": "Face ID",
+        "multi_tier": "Multi-Tier Verification",
+        "twin_credential": "Twin Credential",
+        "duress": "Duress",
+        "sub_admin": "Sub Admin",
+        "alexa": "Alexa",
+        "google": "Google",
+        "app": "Lockly app",
+        "hand": "hand",
+        "exit_button": "Exit Button",
+        "lock_buttons": "touchscreen",
+        "hardware_autolock": "hardware",
+        "home_key": "Home Key",
+        "home_app": "Home App",
+        "zwave": "Z-Wave",
+        "ha_command": "Home Assistant",
+        "ha_autolock": "Auto lock",
+        "auto_unlock": "Auto Unlock",
+        "other": "other"
+      }
+    },
+    "what": {
+      "options": {
+        "door_unlocked": "Door unlocked",
+        "door_locked": "Door locked",
+        "phone_arrived": "Phone arrived home",
+        "phone_left": "Phone left home",
+        "auto_unlock_connect_press": "Auto Unlock connect press",
+        "auto_unlock_press": "Auto Unlock press"
+      }
+    },
+    "dispatch_method": {
+      "options": {
+        "keypad": "PIN pad",
+        "oac": "OAC",
+        "fingerprint": "Fingerprint",
+        "face": "Face ID",
+        "card": "RFID card",
+        "ebadge": "eBadge",
+        "home_key": "Home Key",
+        "multi_tier": "Multi-Tier Verification",
+        "twin_credential": "Twin Credential",
+        "duress": "Duress",
+        "sub_admin": "Sub Admin",
+        "lock_buttons": "touchscreen",
+        "hand": "hand",
+        "exit_button": "Exit Button",
+        "app": "Lockly app",
+        "home_app": "Home App",
+        "alexa": "Alexa",
+        "google": "Google",
+        "zwave": "Z-Wave",
+        "ha_command": "Home Assistant",
+        "hardware_autolock": "hardware",
+        "ha_autolock": "Auto lock",
+        "auto_unlock": "Auto Unlock",
+        "auto_unlock_connect_press": "Auto Unlock connect press",
+        "auto_unlock_press": "Auto Unlock press",
+        "other": "other"
+      }
+    },
+    "action": {
+      "options": {
+        "unlocked": "Unlocked",
+        "locked": "Locked"
+      }
     }
   }
 }

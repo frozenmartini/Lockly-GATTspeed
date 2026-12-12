@@ -29,51 +29,85 @@ from .errors import ProtoError
 import time
 from dataclasses import dataclass
 
-from .caps import Capabilities
+from .caps import (
+    ONE_SHOT_LOG_OPCODES,
+    OP_ACCESS_LOG_PAGED,
+    OP_MOTOR,
+    OP_MOTOR_LEGACY,
+    OP_SYNC_LOG,
+    OP_SYNC_LOG_WIDE,
+    Capabilities,
+)
 from .crypto import (
     BLOCK,
+    MAGIC,
     aes_ecb_encrypt,
     crc8,
     derive_key,
     encrypt_master_code,
 )
 
-MAGIC = bytes((0xA1, 0xB2, 0xC3, 0xD4))
 HEADER_LEN = 6
 TRAILER_LEN = 2  # metadata byte + CRC
 
+# OP_MOTOR, OP_MOTOR_LEGACY, OP_SYNC_LOG and OP_SYNC_LOG_WIDE come from caps,
+# which the capability table needs them in; they stay frames attributes.
 OP_STATUS = 0x1E
-OP_MOTOR_LEGACY = 0x22
-OP_MOTOR = 0x52
-OP_DIAGNOSTICS = 0x1A
-OP_ACCESS_LOG = 0x94
-OP_TIMEZONE = 0x33
+OP_ACCESS_LOG = OP_ACCESS_LOG_PAGED
+OP_PUSH_SETTINGS = 0xA3
+OP_POWER_SAVING = 0x9B
 
 ALLOW: frozenset[int] = frozenset(
-    {OP_STATUS, OP_MOTOR_LEGACY, OP_MOTOR, OP_ACCESS_LOG, OP_DIAGNOSTICS,
-     OP_TIMEZONE}
+    {OP_STATUS, OP_MOTOR_LEGACY, OP_MOTOR, OP_ACCESS_LOG, OP_SYNC_LOG,
+     OP_SYNC_LOG_WIDE, OP_PUSH_SETTINGS, OP_POWER_SAVING}
 )
 """Every opcode this integration may ever put on the wire.
 
-Five, not seven. v1 was lock/unlock, status and battery; `0x94` was added for
-the access log, which is a **read** -- it moves nothing and writes no lock
-state. `0x7C` is deliberately still out: it is the same command for a
-different model family, its record layout differs in the middle four bytes
-only, and a 0x7C page parsed as 0x94 (or the reverse) produces plausible
-records with a wrong `pwdId` and no error anywhere. `0x34` and `0x1A` remain
-out -- `0x1A` no longer is: it is a pure read on the code path the app
-itself uses for this model, and `0x34` stays out because the research's
-own verdict is not to send it to a front door.
+Eight. v1 was lock/unlock, status and battery; `0x94` was added for the
+access log, which is a **read** -- it moves nothing and writes no lock
+state. `0x04` and `0x78` are the same read on the older-command models
+(2026-09-27, the Secure Plus family): the one-shot `SyncUnlockRecordCmd`,
+which the app sends to every model without the paged log; `0x78` is its
+form with 11-byte records on `isSupportLog120` firmware. `0x7C` is
+deliberately still out: the app sends it only to `isSupportAccessUser`
+models, none of which is served, its record layout differs from `0x94` in
+the middle four bytes only, and a 0x7C page parsed as 0x94 (or the reverse)
+produces plausible records with a wrong `pwdId` and no error anywhere.
+`0x34` stays out because the research's own verdict is not to send it to a
+front door.
 
-**`0x33` is the one entry here that is a write opcode in the application,
-and it is admitted in its read form only.** `SetTimeZoneCmd` carries an
-action byte: `1` sets the lock's timezone, `2` asks what it is. Only
-`build_timezone_query` exists, it hardcodes `2`, and there is deliberately
-no builder that can emit `1` -- so no argument, no typo and no future
-caller can change the owner's lock timezone through this package. Admitted
-2026-09-21 on the owner's instruction, because the log's timestamps are
-stamped in whatever offset was last written to the lock and nothing else
-we can read reports that offset.
+**`0x1A` is out (rework #81, 2026-12-06).** The diagnostics read was admitted
+as a pure read, and nothing ever sent it: no builder or decoder of it remains.
+
+**`0x33` is out (rework #65, 2026-12-04).** It was admitted in its read form
+only (`SetTimeZoneCmd` action `2`) from 2026-09-21, to learn the offset the
+lock's stamps were in. Our own `0x1E` sets the lock's clock to Home
+Assistant's local time, so the stamps are read in Home Assistant's zone and
+the lock's offset is never asked.
+
+**`0xA3` is the first write opcode here, admitted as a read and, since rework #39
+(2026-11-22), as one narrow write.** `UserPushSettings163Cmd` carries a mode
+byte: `0` writes one user's notification switches into the lock, `1` asks
+what they are. The query hardcodes `1`. The set (`build_push_settings_set`)
+is reached only by passing `set_bytes` to `build(0xA3, ...)`; it writes the
+host's own switches (user 0, admin 0), refuses any byte that clears a bit the
+app always writes as 1, and is sent only when the user taps *Turn them on for
+me* on the repair notice. Admitted 2026-10-15 as a read on the owner's
+instruction ("You can read the lock notification flags"): the app's
+Notification page stores its switches in the lock, and with them off the
+cloud's pushes stopped. The set was the owner's decision of 2026-11-22: the
+integration offers to turn the switches on, and never turns one off.
+
+**`0x9B` is the second: a read, and one write that can only set normal.**
+`EnergySavingModeCmd` carries a flag byte (`1` set, `2` query) and a mode byte
+(`0` normal, `1` scheduled, `2` Power Saver, `3` Max Power Saver). Exactly two
+frames can be built (`POWER_SAVING_FRAMES`): the query, as the app sends it,
+and the set to normal. Power Saver, Max Power Saver and a schedule cannot be
+built. Admitted 2026-12-01 on the owner's word ("Remove 0x9b command from the
+ban command to be sent", then "Build" on the repair plan): in Power Saver the
+lock's Wi-Fi sleeps and in Max it is off, so its cloud notifications can stop;
+the notifications notice names it and its fix sets normal. Both frames were
+checked on a PGK728WRHK before they were admitted.
 """
 
 NEVER_SEND: dict[int, str] = {
@@ -104,7 +138,6 @@ NEVER_SEND: dict[int, str] = {
     0x8B: "welcome mode (newer form)",
     0x8E: "multi-user / two-factor unlock policy",
     0x8F: "duress-code behaviour",
-    0x9B: "energy-saving welcome mode",
     # -- refused on other grounds -----------------------------------------
     0x39: "reads enrolled fingerprint templates off the lock in the clear",
     0x3A: "uploads a fingerprint template to the lock",
@@ -140,6 +173,10 @@ over -- but a reader should not come away thinking the AT verb was the danger.
 `AT+SRESTART` is still absent from this dict because it is a raw ASCII string
 rather than a framed command and cannot be expressed here at all. That remains
 true and is now beside the point.
+
+**`0x9B` (energy saving mode) is off this list by the owner's word of
+2026-12-01**, to read and set the lock's Wi-Fi power saving mode. It is in
+`ALLOW` with a builder that makes only the query and the set to normal.
 """
 
 # Payload field constants.
@@ -147,7 +184,6 @@ TRANSPORT_DIRECT_BLE = 0x00
 TRANSPORT_HUB = 0x01
 
 ROLE_HOST = 0x02
-ROLE_LONG_TERM_OR_STAFF = 0x03
 
 ACTION_UNLOCK = 0x01
 ACTION_LOCK = 0x02
@@ -235,6 +271,19 @@ def pad_len(payload_len: int) -> int:
     return (BLOCK - payload_len % BLOCK) % BLOCK
 
 
+def _seal(caps: Capabilities, creds: Creds, opcode: int,
+          fields: list[tuple[str, bytes]]) -> bytes:
+    """A builder's last step: `assemble` with this lock's key and the
+    opcode's encrypt type."""
+    return assemble(fields, derive_key(creds.master_code, creds.uuid),
+                    caps.encrypt_type(opcode))
+
+
+def _log_command(caps: Capabilities) -> str:
+    """How a row reads its log, for a refusal's message."""
+    return f"0x{caps.log_opcode:02X}" if caps.log_opcode is not None else "no command"
+
+
 def assemble(fields: list[tuple[str, bytes]], key: bytes, encrypt_type: int) -> bytes:
     """Concatenate, pad, encrypt, frame, checksum."""
     # The allow-list gates the opcode the *caller asked for*. This checks the
@@ -267,23 +316,14 @@ def assemble(fields: list[tuple[str, bytes]], key: bytes, encrypt_type: int) -> 
     return bytes(frame)
 
 
-def _preamble(creds: Creds, opcode: int,
-              sub_index: int | None = None) -> list[tuple[str, bytes]]:
-    """Opcode, optional sub-index, master-code length, obfuscated master code.
+def _preamble(creds: Creds, opcode: int) -> list[tuple[str, bytes]]:
+    """Opcode, master-code length, obfuscated master code.
 
     `mcLen` counts **digits**, which is also the byte width of the field that
     follows it -- the lock uses it to find where the next field starts.
-
-    **The sub-index goes second, before the length and not after it.** Every
-    sub-indexed builder in the application has this shape -- `HexUtils.c("1A",
-    "1", mcLen, encMC, nonce)` -- and putting it anywhere else moves the
-    master code, which the lock reports as a credential error rather than as
-    a malformed frame.
     """
     enc_mc = encrypt_master_code(creds.master_code, creds.uuid)
     fields = [("opcode", bytes((opcode,)))]
-    if sub_index is not None:
-        fields.append(("sub_index", bytes((sub_index,))))
     fields += [
         ("mc_len", bytes((len(creds.master_code),))),
         ("enc_master_code", enc_mc),
@@ -296,7 +336,9 @@ def build_status(caps: Capabilities, creds: Creds, when: time.struct_time | None
     """0x1E -- query lock status.
 
     Five fields, and **no nonce and no millisecond timestamp**: the only
-    time-like field is a wall-clock date in the lock's own timezone.
+    time-like field is a wall-clock date. The lock takes it as its clock, so the
+    link always passes `when`: Home Assistant's local time (rework #65). The
+    `time.localtime()` fallback is the process's zone, for the tools only.
     """
     if OP_STATUS not in ALLOW:  # pragma: no cover - structural guard
         raise OpcodeNotAllowed(OP_STATUS)
@@ -310,8 +352,7 @@ def build_status(caps: Capabilities, creds: Creds, when: time.struct_time | None
         ("datetime", _field(stamp, "datetime", 6)),
         ("transport", bytes((TRANSPORT_HUB if hub else TRANSPORT_DIRECT_BLE,))),
     ]
-    return assemble(fields, derive_key(creds.master_code, creds.uuid),
-                    caps.encrypt_type(OP_STATUS))
+    return _seal(caps, creds, OP_STATUS, fields)
 
 
 HOST_USER_ID = 0
@@ -327,13 +368,21 @@ wrong place entirely.
 
 def build_motor(caps: Capabilities, creds: Creds, *, lock: bool, access_code: str,
                 user_id: int = HOST_USER_ID, now_ms: int | None = None,
-                hub: bool = False) -> bytes:
-    """0x52 (or legacy 0x22) -- operate the bolt.
+                hub: bool = False, nonce: bytes | None = None) -> bytes:
+    """0x52 (or the older 0x22) -- operate the bolt.
 
     Field 4 is the **requester role**, not the action -- it is 0x02 for a host
     and 0x03 for a long-term guest or staff, and it does not change between
     locking and unlocking. The action is field 7. The app's own name for
     field 4 is `unLockType`, which is why this is worth spelling out.
+
+    The two opcodes build the same frame but for two fields: the slot is one
+    byte on 0x22 and two on 0x52, and the last eight bytes are the `nonce`
+    from the lock's most recent status reply on a `needs_nonce` model and the
+    time on the rest. `nonce` is required on the first kind and refused on
+    the second, so a caller cannot get the trailer wrong quietly. Read the
+    status **immediately before** building: the app sends whatever it stored
+    last, and a stale value is answered with `0xF3`.
     """
     opcode = caps.motor_opcode()
     if opcode not in ALLOW:  # pragma: no cover - structural guard
@@ -341,6 +390,16 @@ def build_motor(caps: Capabilities, creds: Creds, *, lock: bool, access_code: st
 
     if not 0 <= user_id <= 0xFFFF:
         raise FieldError(f"user_id {user_id} does not fit in the 2-byte slot field")
+    if caps.needs_nonce and nonce is None:
+        raise FieldError(
+            f"lock type {caps.lock_type} ({caps.model}) takes the nonce from its "
+            "last status reply in the 0x22 trailer; none was given"
+        )
+    if not caps.needs_nonce and nonce is not None:
+        raise FieldError(
+            f"lock type {caps.lock_type} ({caps.model}) takes the time in its "
+            "motor trailer; a nonce was given, which would be sent as neither"
+        )
 
     ms = now_ms if now_ms is not None else int(time.time() * 1000)
     fields = _preamble(creds, opcode)
@@ -367,13 +426,41 @@ def build_motor(caps: Capabilities, creds: Creds, *, lock: bool, access_code: st
         # model's motor trailer.
         fields.append(("timestamp", ms.to_bytes(8, "little")))
     else:
-        raise FieldError(
-            "this model needs the cached nonce rather than a timestamp, which "
-            "v1 does not implement -- no v1 model takes that branch"
-        )
+        # The 8 bytes at 19..26 of the last 0x1E reply, exactly as received.
+        # `_field` refuses an empty or short value rather than shortening the
+        # frame the way the app does when it has never read a status.
+        fields.append(("nonce", _field(nonce, "nonce", 8)))  # type: ignore[arg-type]
 
-    return assemble(fields, derive_key(creds.master_code, creds.uuid),
-                    caps.encrypt_type(opcode))
+    return _seal(caps, creds, opcode, fields)
+
+
+def build_sync_log(caps: Capabilities, creds: Creds, *, nonce: bytes) -> bytes:
+    """0x04 (or 0x78) -- read the whole activity log in one reply.
+
+    A read. It moves nothing and writes no lock state.
+
+    The older-command models have no paged log; `SyncUnlockRecordCmd` asks
+    once and the lock answers with every record it holds, 10 bytes each (11
+    on `0x78` firmware). The request is the shortest in the protocol: the
+    preamble and the 8-byte nonce from the last status reply
+    (`HexUtils.c("4", mcLen, encMC, nonce)`). Which of the two opcodes is
+    sent is a fact about the model and its firmware (`caps.log_opcode`), and
+    asking for the other one is refused rather than substituted: the two
+    record widths differ by a byte in the middle, so the wrong parser reads
+    every record after the first one wrong without an error.
+    """
+    opcode = caps.log_opcode
+    if opcode not in ONE_SHOT_LOG_OPCODES:
+        raise FieldError(
+            f"lock type {caps.lock_type} ({caps.model}) reads its log with "
+            + _log_command(caps)
+            + ", not the one-shot 0x04/0x78"
+        )
+    if opcode not in ALLOW:  # pragma: no cover - structural guard
+        raise OpcodeNotAllowed(opcode)
+    fields = _preamble(creds, opcode)
+    fields.append(("nonce", _field(nonce, "nonce", 8)))
+    return _seal(caps, creds, opcode, fields)
 
 
 DATE_UNLIMITED = b"\xff\xff\xff"
@@ -427,13 +514,15 @@ def build_access_log(caps: Capabilities, creds: Creds, *, nonce: bytes,
     if OP_ACCESS_LOG not in ALLOW:  # pragma: no cover - structural guard
         raise OpcodeNotAllowed(OP_ACCESS_LOG)
     if not caps.supports_148_cmd:
-        # 0x7C is the other half of this fork and is deliberately outside
-        # ALLOW. Refuse rather than substitute: the two record layouts differ
-        # only in the middle four bytes, so the wrong one parses cleanly into
-        # wrong answers.
+        # Refuse rather than substitute. The older-command models read their
+        # log with the one-shot 0x04/0x78 (`build_sync_log`); 0x7C, the other
+        # paged form, is outside ALLOW and its record layout differs from
+        # this one only in the middle four bytes, so the wrong parser reads
+        # cleanly into wrong answers.
         raise FieldError(
             f"lock type {caps.lock_type} ({caps.model}) does not use 0x94 for "
-            "its access log; 0x7C is not implemented and not allowed"
+            f"its access log; it reads it with "
+            + _log_command(caps)
         )
     if not 0 < cursor <= 0xFFFF:
         raise FieldError(
@@ -452,147 +541,206 @@ def build_access_log(caps: Capabilities, creds: Creds, *, nonce: bytes,
         ("end_datetime", _field(end_dt, "end_datetime", 5)),
         ("nonce", _field(nonce, "nonce")),
     ]
-    return assemble(fields, derive_key(creds.master_code, creds.uuid),
-                    caps.encrypt_type(OP_ACCESS_LOG))
+    return _seal(caps, creds, OP_ACCESS_LOG, fields)
 
 
-SUB_DIAGNOSTICS = 0x01
-"""`OtherQueryCmd` sends `1A` with sub-index 1. `1A`+`02` is a reply code with
-no builder anywhere in the application -- presumably a heartbeat push -- and is
-deliberately not reachable from here."""
+PUSH_QUERY_MODE = 0x01
+"""`UserPushSettings163Cmd.QUERY_MODE`."""
+
+PUSH_SET_MODE = 0x00
+"""`UserPushSettings163Cmd.SET_MODE`: writes the two switch bytes."""
+
+PUSH_QUERY_FIRST = 0xFE
+PUSH_QUERY_SECOND = 0xF0
+"""The two switch bytes the app's `queryData` carries: all switches false,
+with the bits its `BitByte` constructors always write as 1 (byte 1 bits 1-7,
+byte 2 bits 4-7). Sent exactly as the app sends them; the lock reads its own."""
 
 
-def build_diagnostics(caps: Capabilities, creds: Creds, *, nonce: bytes) -> bytes:
-    """0x1A sub-index 1 -- the diagnostics / daily-report block.
+def build_push_settings_query(caps: Capabilities, creds: Creds, *,
+                              nonce: bytes) -> bytes:
+    """0xA3 mode 1 -- ask the lock for the host's notification switches.
 
-    A read. It moves nothing and writes no lock state.
+    **A read.** The mode byte is fixed at `PUSH_QUERY_MODE` and this function
+    takes no parameter that could change it or the two switch bytes.
+    `build(0xA3, ...)` reaches it whenever no `set_bytes` is passed.
 
-    This is the block the application itself pulls from a type-105 lock:
-    `DailyReportUtil` sends 0x34 only when `isSupportMerge()`, which is false
-    here, and falls through to this instead. So it is an exercised path rather
-    than one we discovered.
-
-    Five fields, and the shortest payload of any command here. `nonce` is the
-    8 bytes cached from the most recent `0x1E` reply; `OtherQueryCmd` reads it
-    with no fallback, so there is no variant of this frame without one.
+    Eight fields, as `UserPushSettings163Cmd.getData` builds them
+    (`HexUtils.d("A3", mcLen, encMC, mode, userId, first, second, nonce)`):
+    `userId` is the user id then the admin id, two bytes little-endian each,
+    `0` and `0` for a host (`HOST_USER_ID`, `isOwner()`). `nonce` is the 8
+    bytes from the most recent `0x1E` reply (`LockerConfig.K(uuid)`).
     """
-    if OP_DIAGNOSTICS not in ALLOW:  # pragma: no cover - structural guard
-        raise OpcodeNotAllowed(OP_DIAGNOSTICS)
-    fields = _preamble(creds, OP_DIAGNOSTICS, SUB_DIAGNOSTICS)
-    fields.append(("nonce", _field(nonce, "nonce")))
-    return assemble(fields, derive_key(creds.master_code, creds.uuid),
-                    caps.encrypt_type(OP_DIAGNOSTICS))
-
-
-# -- 0x33, timezone ------------------------------------------------------
-
-ACTION_TZ_QUERY = 0x02
-"""`SetTimeZoneCmd.getQueryData` passes action 2. Action 1 *sets* the lock's
-timezone and is never built here."""
-
-ZONE_QUERY = 0x98
-"""The zone byte a query carries.
-
-`getQueryData` is `getData(bean, 2, 8.0f)` -- it fills the zone field with
-UTC+8 and relies on the lock ignoring it under action 2. We send the identical
-byte rather than a zero or a "nicer" value, because the only frame this lock is
-known to have accepted is the one the app sends, and a query that the firmware
-mistook for a set would move the owner's clock.
-"""
-
-
-def encode_zone(hours: float) -> int:
-    """`SetTimeZoneCmd.getZone` -- one byte, `10 H S hhhh`.
-
-    Bit 5 is the half-hour flag, bit 4 the sign (1 = UTC+), bits 3-0 the whole
-    hours. **Not used to build anything**: the query's zone byte is the
-    constant above. It exists so `decode_zone` can be tested against the
-    algorithm it inverts rather than against itself.
-
-    Two quirks are faithful to the source: a fractional part of 0.4 or less
-    rounds *down* to the hour (Nepal's +5:45 encodes as +5:00), and |hours|
-    above 15 truncates to four bits in silence.
-    """
-    bits = "10"
-    magnitude = abs(hours)
-    whole = float(int(magnitude))
-    bits += "1" if magnitude - whole > 0.4 else "0"
-    bits += "1" if hours >= 0.0 else "0"
-    binary = bin(int(whole))[2:]
-    bits += binary[-4:] if len(binary) >= 4 else binary.rjust(4, "0")
-    return int(bits, 2)
-
-
-def decode_zone(value: int) -> float | None:
-    """Read a zone byte back. `None` when bits 7-6 are not `10`.
-
-    The prefix check is the only validation available: every other bit pattern
-    is a legal offset, so a byte that is not a zone byte at all decodes to a
-    plausible one unless the prefix is tested.
-    """
-    if value >> 6 != 0b10:
-        return None
-    hours = float(value & 0x0F)
-    if value & 0x20:
-        hours += 0.5
-    return hours if value & 0x10 else -hours
-
-
-def decode_zone_reply(value: int) -> float:
-    """Read the one-byte payload the 0x33 **query** returns.
-
-    It is not `getZone`'s encoding. The lock keeps its offset in its own
-    form: bit 7 set for zero and positive offsets, clear for negative, and
-    the low seven bits are the absolute offset in **half-hours**. Settled on
-    hardware 2026-09-21 across eight readings at seven distinct offsets --
-    `0x80` is UTC, `0x90` is +8, `0x8B` is +5:30, `0x0E` is -7.
-
-    The app has no decoder for this because nothing in it ever sends the
-    query; the firmware path exists and the app never exercises it.
-    """
-    hours = (value & 0x7F) / 2
-    return hours if value & 0x80 else -hours
-
-
-def build_timezone_query(caps: Capabilities, creds: Creds, *,
-                         nonce: bytes) -> bytes:
-    """0x33 action 2 -- ask the lock which UTC offset it is stamping in.
-
-    **A read, and only a read.** The command's action byte is fixed at
-    `ACTION_TZ_QUERY` and this function takes no parameter that could change
-    it; `build_timezone_query` is the only builder registered for 0x33, so
-    `build(0x33, ...)` cannot reach the setting form either.
-
-    Six fields, in the AES branch's order -- `HexUtils.c("33", mcLen, encMC,
-    action, zone, nonce)` (`SetTimeZoneCmd.java:68`). The **non**-AES branch at
-    `:60` puts the master code last instead of third; that ordering is almost
-    certainly the vendor's bug and it is a branch this integration never takes.
-
-    `nonce` is the 8 bytes from the most recent `0x1E` reply -- the app reads
-    the same cached value out of `LockerConfig.B(uuid)`.
-
-    ⚠️ **Whether the lock answers with a value is unknown.** The app's
-    `parseCmd` decrypts the reply and then discards it: it never sets `sucess`
-    and never reads the returned zone, so no vendor surface displays this and
-    there is no oracle. The reply may carry the offset, or the command may be
-    write-only with a bare acknowledgement. That is the question this builder
-    exists to settle.
-    """
-    if OP_TIMEZONE not in ALLOW:  # pragma: no cover - structural guard
-        raise OpcodeNotAllowed(OP_TIMEZONE)
-    fields = _preamble(creds, OP_TIMEZONE)
+    if OP_PUSH_SETTINGS not in ALLOW:  # pragma: no cover - structural guard
+        raise OpcodeNotAllowed(OP_PUSH_SETTINGS)
+    fields = _preamble(creds, OP_PUSH_SETTINGS)
     fields += [
-        ("action", bytes((ACTION_TZ_QUERY,))),
-        ("zone", bytes((ZONE_QUERY,))),
+        ("mode", bytes((PUSH_QUERY_MODE,))),
+        ("user_id", HOST_USER_ID.to_bytes(2, "little")),
+        ("admin_id", HOST_USER_ID.to_bytes(2, "little")),
+        ("first", bytes((PUSH_QUERY_FIRST,))),
+        ("second", bytes((PUSH_QUERY_SECOND,))),
         ("nonce", _field(nonce, "nonce")),
     ]
-    # Belt and braces: the action byte is a literal three lines up, so this can
-    # only fire if somebody edits that constant. It is the difference between
-    # reading the owner's timezone and rewriting it.
-    if fields[-3][1] != bytes((ACTION_TZ_QUERY,)) or ACTION_TZ_QUERY != 0x02:
-        raise FieldError("0x33 may only be built as a query (action 2)")
-    return assemble(fields, derive_key(creds.master_code, creds.uuid),
-                    caps.encrypt_type(OP_TIMEZONE))
+    # Belt and braces: only an edit to the constant can fire this,
+    # and it is the difference between reading the switches and rewriting them.
+    if fields[-6][1] != b"\x01" or PUSH_QUERY_MODE != 0x01:
+        raise FieldError("0xA3 may only be built as a query (mode 1)")
+    return _seal(caps, creds, OP_PUSH_SETTINGS, fields)
+
+
+PUSH_FIRST_FILLER = 0xFE
+PUSH_SECOND_FILLER = 0xF0
+"""The bits the app's `BitByte` constructors always write as 1 (byte 1 bits
+1-7, byte 2 bits 4-7). The lock does not store them (it reads back `0x03` /
+`0x0D`), so a set writes them as 1, exactly as the app does."""
+
+
+def check_push_set_bytes(first: int, second: int) -> None:
+    """The only shapes the app writes; anything else is refused before a frame.
+
+    Byte 1 is `FE` (own off) or `FF` (own on); byte 2 has bits 4-7 set.
+    """
+    if not (isinstance(first, int) and isinstance(second, int)):
+        raise FieldError("0xA3 set bytes must be integers")
+    if first not in (PUSH_FIRST_FILLER, PUSH_FIRST_FILLER | 0x01):
+        raise FieldError(f"0xA3 set byte 1 must be FE or FF, not 0x{first:02X}")
+    if not 0 <= second <= 0xFF or second & PUSH_SECOND_FILLER != PUSH_SECOND_FILLER:
+        raise FieldError(f"0xA3 set byte 2 must have bits 4-7 set, not 0x{second:02X}")
+
+
+def build_push_settings_set(caps: Capabilities, creds: Creds, *,
+                            nonce: bytes, first: int, second: int) -> bytes:
+    """0xA3 mode 0 -- write the host's own notification switches.
+
+    The query's eight fields with the mode and the two switch bytes changed,
+    as the app's `UserPushSettings163Cmd.getData` builds them for a set. User
+    and admin are `HOST_USER_ID` (0), so only the host's own switches can be
+    written. `first` and `second` must pass `check_push_set_bytes`; the caller
+    builds them with `switches_on`, which only ever turns switches on.
+    """
+    if OP_PUSH_SETTINGS not in ALLOW:  # pragma: no cover - structural guard
+        raise OpcodeNotAllowed(OP_PUSH_SETTINGS)
+    check_push_set_bytes(first, second)
+    fields = _preamble(creds, OP_PUSH_SETTINGS)
+    fields += [
+        ("mode", bytes((PUSH_SET_MODE,))),
+        ("user_id", HOST_USER_ID.to_bytes(2, "little")),
+        ("admin_id", HOST_USER_ID.to_bytes(2, "little")),
+        ("first", bytes((first,))),
+        ("second", bytes((second,))),
+        ("nonce", _field(nonce, "nonce")),
+    ]
+    # Belt and braces, mirroring the query's guard: the mode is a literal, and
+    # the user written to is the host and nobody else.
+    if fields[-6][1] != b"\x00" or PUSH_SET_MODE != 0x00 or HOST_USER_ID != 0:
+        raise FieldError("0xA3 set may only be built for the host (mode 0, user 0)")
+    return _seal(caps, creds, OP_PUSH_SETTINGS, fields)
+
+
+def build_push_settings(caps: Capabilities, creds: Creds, *, nonce: bytes,
+                        set_bytes: tuple[int, int] | None = None) -> bytes:
+    """The one builder registered for 0xA3: the query, or the set when
+    `set_bytes=(first, second)` is passed."""
+    if set_bytes is None:
+        return build_push_settings_query(caps, creds, nonce=nonce)
+    first, second = set_bytes
+    return build_push_settings_set(caps, creds, nonce=nonce,
+                                   first=first, second=second)
+
+
+def switches_on(flags: dict[str, object], *, homekit: bool) -> tuple[int, int]:
+    """The two bytes that turn *own* and *Lock Activity* on (and HomeKit when
+    `homekit`), keeping every other named bit as the lock read it.
+
+    `flags` is a `decode_push_settings_reply` result. The HomeKit bit is never
+    turned off: with `homekit` False it keeps its read value. Filler bits are
+    written as 1, as the app writes them.
+    """
+    first = PUSH_FIRST_FILLER | 0x01
+    second = PUSH_SECOND_FILLER | 0x01
+    if flags.get("door_sensor"):
+        second |= 0x02
+    if flags.get("fingerprint_error"):
+        second |= 0x04
+    if homekit or flags.get("homekit"):
+        second |= 0x08
+    return first, second
+
+
+def decode_push_settings_reply(plain: bytes) -> dict[str, object]:
+    """The 0xA3 reply as `UserPushSettings163Cmd.parseCmd` reads it.
+
+    Result, mode, user id and admin id (2 bytes LE each), then the two switch
+    bytes: byte 1 bit 0 "own lock/unlock"; byte 2 bit 0 lock activity, bit 1
+    door sensor, bit 2 fingerprint error, bit 3 HomeKit. The two bytes are
+    also returned whole, so bits the app does not name are kept.
+    """
+    if len(plain) < 8:
+        raise FieldError(f"0xA3 reply is {len(plain)} bytes, expected 8")
+    first, second = plain[6], plain[7]
+    return {
+        "result": f"0x{plain[0]:02X}",
+        "mode": plain[1],
+        "user_id": int.from_bytes(plain[2:4], "little"),
+        "admin_id": int.from_bytes(plain[4:6], "little"),
+        "first_byte": f"0x{first:02X}",
+        "second_byte": f"0x{second:02X}",
+        "own_lock_unlock": bool(first & 0x01),
+        "lock_activity": bool(second & 0x01),
+        "door_sensor": bool(second & 0x02),
+        "fingerprint_error": bool(second & 0x04),
+        "homekit": bool(second & 0x08),
+        "extra_bytes": len(plain) - 8,
+    }
+
+
+POWER_SAVING_QUERY = (0x02, 0x02)
+"""`(flag, mode)` of the query: flag 2 asks, and the mode byte is the `2` the
+app's own query carries; the lock answers with its own mode."""
+POWER_SAVING_SET_NORMAL = (0x01, 0x00)
+"""`(flag, mode)` of the set to normal: flag 1 writes, mode 0 is normal."""
+POWER_SAVING_FRAMES = frozenset({POWER_SAVING_QUERY, POWER_SAVING_SET_NORMAL})
+"""The only two `0x9B` frames that can be built."""
+POWER_SAVING_NORMAL = 0x00
+
+
+def build_power_saving(caps: Capabilities, creds: Creds, *, nonce: bytes,
+                       set_normal: bool = False) -> bytes:
+    """0x9B -- ask the lock its Wi-Fi power saving mode, or (`set_normal`)
+    set it to normal.
+
+    Three fields after the preamble, as the app's `EnergySavingModeCmd`
+    builds them: flag, mode, nonce. No parameter can choose another mode: the
+    pair comes from `POWER_SAVING_FRAMES`, and anything else is refused.
+    """
+    if OP_POWER_SAVING not in ALLOW:  # pragma: no cover - structural guard
+        raise OpcodeNotAllowed(OP_POWER_SAVING)
+    flag, mode = POWER_SAVING_SET_NORMAL if set_normal is True else POWER_SAVING_QUERY
+    if (flag, mode) not in POWER_SAVING_FRAMES:  # pragma: no cover - structural guard
+        raise FieldError(f"0x9B may not be built with flag {flag} and mode {mode}")
+    fields = _preamble(creds, OP_POWER_SAVING)
+    fields += [
+        ("flag", bytes((flag,))),
+        ("mode", bytes((mode,))),
+        ("nonce", _field(nonce, "nonce")),
+    ]
+    if (fields[-3][1][0], fields[-2][1][0]) not in POWER_SAVING_FRAMES:  # pragma: no cover
+        raise FieldError("0x9B may only be built as the query or the set to normal")
+    return _seal(caps, creds, OP_POWER_SAVING, fields)
+
+
+def decode_power_saving_reply(plain: bytes) -> dict[str, object]:
+    """The 0x9B reply: `[result][flag][mode]`, then padding (zeros on a
+    PGK728WRHK) or a schedule's bytes. Result 0 is success."""
+    if len(plain) < 3:
+        raise FieldError(f"0x9B reply is {len(plain)} bytes, expected at least 3")
+    return {
+        "result": f"0x{plain[0]:02X}",
+        "flag": plain[1],
+        "mode": plain[2],
+        "extra_bytes": len(plain) - 3,
+    }
 
 
 _BUILDERS = {
@@ -600,8 +748,10 @@ _BUILDERS = {
     OP_MOTOR: build_motor,
     OP_MOTOR_LEGACY: build_motor,
     OP_ACCESS_LOG: build_access_log,
-    OP_DIAGNOSTICS: build_diagnostics,
-    OP_TIMEZONE: build_timezone_query,
+    OP_SYNC_LOG: build_sync_log,
+    OP_SYNC_LOG_WIDE: build_sync_log,
+    OP_PUSH_SETTINGS: build_push_settings,
+    OP_POWER_SAVING: build_power_saving,
 }
 
 
@@ -626,5 +776,14 @@ def build(opcode: int, caps: Capabilities, *args, **kwargs) -> bytes:
             f"0x{opcode:02X} was requested, but lock type {caps.lock_type} "
             f"({caps.model}) operates its motor with 0x{caps.motor_opcode():02X}. "
             "Refusing rather than silently building a different opcode."
+        )
+    if builder is build_sync_log and opcode != caps.log_opcode:
+        # The same rule for the two log widths: 0x04 asked of a 0x78 model
+        # (or the reverse) is refused, never built as the other one.
+        raise FieldError(
+            f"0x{opcode:02X} was requested, but lock type {caps.lock_type} "
+            f"({caps.model}) reads its log with "
+            + _log_command(caps)
+            + ". Refusing rather than silently building a different opcode."
         )
     return builder(caps, *args, **kwargs)

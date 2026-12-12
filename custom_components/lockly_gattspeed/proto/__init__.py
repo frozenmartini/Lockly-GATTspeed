@@ -28,12 +28,17 @@ from .access_log import (
     event_name,
     parse_access_log_page,
 )
+from .battery import BatteryCurve
 from .caps import (
     BOOTSTRAP,
     BootstrapOnly,
     Capabilities,
+    FirmwareRules,
     UnknownLockType,
+    UnsupportedFirmware,
     capabilities_for,
+    known_capabilities,
+    version_at_least,
 )
 from .crypto import crc8, derive_key, encrypt_master_code
 from .errors import ProtoError
@@ -48,7 +53,7 @@ from .frames import (
 from .motor_ack import MotorAck, MotorAckParseError, MotorResult, parse_motor_ack
 from .replies import ERRORS, Reply, ReplyError, ReplyKind, classify
 from .status import Status, StatusParseError, parse_status
-from .telemetry import Telemetry, TelemetryParseError, parse_telemetry
+from .sync_log import parse_sync_log
 
 __all__ = [
     "ALLOW",
@@ -56,11 +61,13 @@ __all__ = [
     "AccessLogPage",
     "AccessLogRecord",
     "BOOTSTRAP",
+    "BatteryCurve",
     "BootstrapOnly",
     "Capabilities",
     "Creds",
     "ERRORS",
     "FieldError",
+    "FirmwareRules",
     "MotorAck",
     "MotorAckParseError",
     "MotorResult",
@@ -73,9 +80,8 @@ __all__ = [
     "ReplyKind",
     "Status",
     "StatusParseError",
-    "Telemetry",
-    "TelemetryParseError",
     "UnknownLockType",
+    "UnsupportedFirmware",
     "build",
     "capabilities_for",
     "classify",
@@ -83,8 +89,10 @@ __all__ = [
     "derive_key",
     "encrypt_master_code",
     "event_name",
+    "known_capabilities",
     "parse_access_log_page",
     "parse_motor_ack",
     "parse_status",
-    "parse_telemetry",
+    "parse_sync_log",
+    "version_at_least",
 ]

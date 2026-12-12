@@ -1,0 +1,33 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "link": {
+        "default": "mdi:bluetooth-off",
+        "state": {
+          "on": "mdi:bluetooth-connect"
+        }
+      }
+    },
+    "switch": {
+      "report_log": {
+        "default": "mdi:record-rec"
+      }
+    },
+    "sensor": {
+      "radio": {
+        "default": "mdi:router-wireless"
+      },
+      "logbook": {
+        "default": "mdi:clipboard-text-clock"
+      }
+    },
+    "event": {
+      "auto_gattspeed_press": {
+        "default": "mdi:bluetooth-connect"
+      },
+      "auto_unlock_press": {
+        "default": "mdi:lock-open-variant"
+      }
+    }
+  }
+}

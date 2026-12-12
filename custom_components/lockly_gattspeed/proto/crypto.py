@@ -19,6 +19,10 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 BLOCK = 16
 
+MAGIC = bytes((0xA1, 0xB2, 0xC3, 0xD4))
+"""The four bytes every frame starts with, both directions. Here because
+`frames.py` and `replies.py` both import this module and not each other."""
+
 # poly 0x31, init 0x00, non-reflected, no final XOR. Not a named standard --
 # closest relatives are CRC-8/NRSC-5 (same poly, init 0xFF) and CRC-8/MAXIM
 # (same poly but reflected), and both give different answers. Do not

@@ -1,56 +1,755 @@
-"""Lockly GATTspeed -- a Lockly lock over Bluetooth, locally."""
+"""Lockly GATTspeed -- local BLE GATT control of a Lockly smart lock.
+
+Setup order matters and is not arbitrary:
+
+1. build the credentials from the config entry
+2. open the logs file, **before** the radio, so a failure to connect is itself
+   recorded rather than lost
+3. connect, and read status once -- which is what learns the lock model
+4. only then hand entities a link that already knows what it is talking to
+
+A lock that cannot be reached at setup raises `ConfigEntryNotReady`. It does
+not become an entity that exists and does nothing: this is a front door, and
+a control that looks operable but is not is worse than one that is plainly
+missing.
+"""
 
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
+from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ADDRESS, Platform
-from homeassistant.core import HomeAssistant
+from bleak.exc import BleakError
+from homeassistant.const import CONF_ADDRESS, CONF_EMAIL, Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+)
 
-from .const import CONF_HOUSE_CODE, CONF_LOCK_NAME, CONF_LOCK_UUID, CONF_MASTER_CODE
-from .link import LocklyError, LocklyLink
-from .proto import Creds
+from .const import (
+    CONF_AUTOLOCK_DELAY,
+    CONF_AUTOLOCK_SPOT,
+    CONF_DOOR_CONTACT,
+    CONF_CREDENTIAL_NAMES,
+    CONF_HOUSE_CODE,
+    CONF_LOCK_UUID,
+    CONF_MASTER_CODE,
+    CONF_PUSH_HEARD,
+    CONF_USER_NAMES,
+    DOMAIN,
+    autolock_seconds,
+)
+from .account import async_forget_entry, async_settle_accounts
+from . import clock
+from . import fcm_hub
+from .activity import ActivityCursor, UserNames
+from .credential_names import CredentialNames
+from .lock_name import shown_name
+from .link import (
+    CredentialError,
+    LocklyError,
+    LocklyLink,
+    NotConnected,
+    UnsupportedModel,
+)
+from .command_log import CommandOrigins
+from .logs import (
+    Logs,
+    async_logs_ready,
+)
+from .report_sink import ReportSink, async_report_ready
+from .models import LocklyGattspeedConfigEntry, LocklyGattspeedData
+from .paddock import (
+    async_check_paddock_doors,
+    async_forget_paddock,
+    async_setup_paddock,
+    async_unload_paddock,
+    is_paddock,
+)
+from .sidecar_card import (
+    async_setup_sidecar,
+    async_unload_sidecar,
+    is_sidecar_entry,
+    note_lock_list_changed,
+)
+from .proto import Creds, ProtoError
+
+# Two parts of a lock entry's life live in files of their own (`live_options.py`,
+# `activity_publisher.py`); setup builds `_LiveOptions` and reads
+# `_contact_is_open` and `_activity_publisher`, bound here again.
+from .activity_publisher import _activity_publisher
+from .live_options import _LiveOptions, _contact_is_open
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.LOCK]
+DEV_LOCK_HOOK = "async_lock_started"
+"""The development overlay's optional hook for a lock entry that is up, by
+name: `async_lock_started(hass, entry, address, link, *, logs_enabled)`."""
 
-type LocklyConfigEntry = ConfigEntry[LocklyLink]
+DEV_LOCK_SENSORS_HOOK = "async_lock_sensors"
+"""The development overlay's optional hook for a lock entry's sensor platform,
+by name: `async_lock_sensors(hass, entry, link)`, which returns a list of the
+overlay's own sensors for the lock's device, for the platform to add."""
+
+DEV_LOCK_SWITCHES_HOOK = "async_lock_switches"
+"""The development overlay's optional hook for a lock entry's switch platform,
+by name: `async_lock_switches(hass, entry, link)`, which returns a list of
+the overlay's own switches for the lock's device, for the platform to add."""
+
+DEV_LOCK_NUMBERS_HOOK = "async_lock_numbers"
+"""The development overlay's optional hook for a lock entry's number platform,
+by name: `async_lock_numbers(hass, entry, link)`, which returns a list of the
+overlay's own numbers for the lock's device, for the platform to add (the lead
+adjustment, owner 2026-10-24)."""
+
+_LIVE: dict[str, Any] = {}
+"""Each lock entry's `_LiveOptions` by entry id, while it is set up: the
+switch hook is asked only for the link it holds."""
+
+DEV_PADDOCK_HOOK = "async_paddock_prepare"
+"""The development overlay's optional hook for a Paddock entry being set up,
+by name: `async_paddock_prepare(hass, entry)`, which returns the entry's
+private session (`paddock.py` reads its switches and hands it the Paddock's
+objects at the setup's milestones) -- the one hook whose result is used."""
+
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    # The lock's "Lockly C events" (`event.py`, the automation types).
+    Platform.EVENT,
+    Platform.LOCK,
+    Platform.NUMBER,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: LocklyConfigEntry) -> bool:
+def held_back_ready() -> bool:
+    """Whether the held-back features (the Paddock and the GATTspeed Sidecar's
+    card, with their phone flows) may be set up here: only where the development
+    overlay is present and valid (Step G, release admission).
+
+    Reads what the loader already settled (`overlay.dev_if_ready`): never an
+    import, a wait or the marker. `False` also covers "not looked for yet", so
+    an async caller first awaits `async_held_back_ready`. The `.dev-install`
+    marker is not part of this: a valid overlay with no marker is enough."""
+    from .overlay import dev_if_ready  # noqa: PLC0415 -- found at the call, never bound at import
+
+    return dev_if_ready() is not None
+
+
+async def async_held_back_ready(hass: HomeAssistant) -> bool:
+    """`held_back_ready`, after making sure the loader has answered.
+
+    The answer is settled by `async_logs_ready`, which runs the loader's first
+    `dev()` in the executor and so never imports on the event loop. Once the
+    overlay is known usable the check is the plain read and nothing is awaited.
+    """
+    if held_back_ready():
+        return True
+    await async_logs_ready(hass)
+    return held_back_ready()
+
+
+def _refuse_held_back(entry: LocklyGattspeedConfigEntry) -> None:
+    """End the setup of a Paddock or Sidecar entry that has no overlay to run
+    on: one fixed warning, then a configuration error, which Home Assistant
+    does not retry. The entry and its data stay, so a development install can
+    still set them up; unload and removal are untouched."""
+    from homeassistant.exceptions import ConfigEntryError  # noqa: PLC0415
+
+    kind = "Paddock" if is_paddock(entry) else "Sidecar"
+    _LOGGER.warning("Lockly GATTspeed %s is not available in this installation "
+                    "and was not set up", kind)
+    raise ConfigEntryError(translation_domain=DOMAIN, translation_key="not_enabled")
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: LocklyGattspeedConfigEntry
+) -> bool:
+    # The central logger (`logs.LogHub`). Its developer files go beside the
+    # config, never inside the component directory: HACS replaces that
+    # wholesale on every update and would take the record of what the lock did
+    # with it. `logs.enabled` comes from the marker and the overlay: these are
+    # developer logs, so they are written only on an install a developer
+    # placed, and there is deliberately no switch for them in the config flow.
+    # It also settles, off the event loop, whether the development overlay is
+    # there, which the two entry kinds below need before anything else runs.
+    await async_logs_ready(hass)
+    if is_paddock(entry):
+        # The house's phones (`paddock.py`): no lock, no link, no sign-in.
+        # Held back without the overlay: refused before any of it starts.
+        if not held_back_ready():
+            _refuse_held_back(entry)
+        return await async_setup_paddock(hass, entry)
+    if is_sidecar_entry(entry):
+        # A GATTspeed Sidecar's own card (`sidecar_card.py`): no lock, no link.
+        if not held_back_ready():
+            _refuse_held_back(entry)
+        return await async_setup_sidecar(hass, entry)
+
+    # The lock's Report Log (owner, 2026-10-07), before the setup's first
+    # record: on the hub, and carrying on an episode the options hold, so a
+    # restart or an Options save goes on in the same file. Its unload is
+    # registered first so that it runs last: every other unload callback's
+    # closing records still reach the file.
+    report = await async_report_ready(hass, entry)
+    entry.async_on_unload(report.async_detach)
+    try:
+        return await _async_setup_lock(hass, entry, report)
+    except BaseException:
+        # Home Assistant runs the unload callbacks of a failed setup too; the
+        # detach is once only, so this and that are one.
+        await report.async_detach()
+        raise
+
+
+async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry,
+                            report: ReportSink) -> bool:
+    address: str = entry.data[CONF_ADDRESS]
     creds = Creds(
         master_code=entry.data[CONF_MASTER_CODE],
         uuid=bytes.fromhex(entry.data[CONF_LOCK_UUID]),
-        house_code=entry.data[CONF_HOUSE_CODE],
+        house_code=entry.data.get(CONF_HOUSE_CODE, ""),
     )
+    logs = Logs(hass, kind=f"link-{address.replace(':', '')}",
+                journal="link", address=address)
+    logs_enabled = logs.enabled
+    # The next daylight saving change: the link arms its `0x1E` for it
+    # (rework #65); computed here too, since the link does not exist yet.
+    dst_next = clock.next_offset_change(clock.home_zone(hass), datetime.now(timezone.utc))
+    logs("setup", address_len=len(address), **creds.to_log(),
+         dst_next=dst_next.isoformat() if dst_next else None)
+
+    # How fast each radio has connected to this lock, kept across restarts
+    # (owner, 2026-09-29): the radio race ranks radios by it. A missing or unreadable
+    # file is an empty record, never a setup failure.
+    from .radio_record import RadioRecordStore
+
+    radio_store = await RadioRecordStore.async_load(hass, entry.entry_id)
+    logs("radio_record_loaded", radios=radio_store.record.summary())
+    # Written now at unload too: a reload from Options must not lose a connect
+    # the delayed save had not written yet.
+    entry.async_on_unload(radio_store.async_save)
     link = LocklyLink(
         hass,
-        address=entry.data[CONF_ADDRESS],
-        name=entry.data.get(CONF_LOCK_NAME) or entry.title,
+        address=address,
+        name=shown_name(entry.data, entry.title),
         creds=creds,
+        logs=logs,
+        radio_record=radio_store.record,
     )
-    entry.runtime_data = link
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # The first position, read in the background: a lock out of range at
-    # startup should not hold up Home Assistant or fail the entry. A command
-    # reads the position again anyway.
-    entry.async_create_background_task(
-        hass, _async_first_read(link), f"lockly_gattspeed first read {link.address}"
+    report.link = link
+    # Dispatch (rework #69, #70): the lock's automation event and phone
+    # notification. Made before anything can push or name a change, so a push
+    # during setup is kept for the attach below; its stop listener drops what
+    # is held when Home Assistant stops.
+    from .dispatch import Dispatch
+
+    link.dispatch = Dispatch(hass, entry, link)
+    entry.async_on_unload(link.dispatch.async_start())
+    # A credential rejection has to reach the user as a reauth prompt, not
+    # as a reconnect loop against a front door's radio. The link counts the
+    # failures; this is how it asks for help.
+    link.set_reauth_callback(lambda: entry.async_start_reauth(hass))
+    # What a refusal leads to (owner, 2026-10-24): counted per lock over the
+    # hour, kept by address so a reload or a setup retry keeps the count; the
+    # handler shows the notices and fetches the codes again.
+    from .credential_actions import credential_handler, refusal_window
+
+    link.refusals = refusal_window(hass, address)
+    # The notices' title follows the link's name, so a rename shows at once.
+    link.set_credential_callback(credential_handler(
+        hass, entry, address, lambda: link.name, logs))
+    # Before `async_start`: a configured contact means no scheduled poll is
+    # armed, and that decision is taken when the link starts.
+    door_contact: str | None = entry.options.get(CONF_DOOR_CONTACT) or None
+    link.set_door_contact(door_contact)
+    # Every Option applies live (K2): what the running link has, kept for the
+    # update listener. At unload the contact's subscription goes (a plain
+    # callback) and the HomeKit trigger stops (a coroutine, as its stop always
+    # was, registered where the trigger starts, below).
+    live = _LiveOptions(hass, entry, address, link)
+    entry.async_on_unload(live.unsubscribe_contact)
+    _LIVE[entry.entry_id] = live
+
+    @callback
+    def _forget_live() -> None:
+        # Returns None: Home Assistant awaits whatever an unload callback returns.
+        if _LIVE.get(entry.entry_id) is live:
+            del _LIVE[entry.entry_id]
+
+    entry.async_on_unload(_forget_live)
+    # One Lockly token for every cloud caller, kept across restarts (owner,
+    # 2026-09-24). Lazy: nothing signs in until a caller asks for a token.
+    tokens = _token_cache(hass, entry, logs)
+    # The Wi-Fi push listener (public since Step W2): listen-only, started
+    # before the link connects so a report that arrives during the first
+    # connect is heard. It runs when the *Wi-Fi push* option is on, a Lockly
+    # sign-in is stored and the entry's `wifi_set_up` is True. One session
+    # serves every lock of the account (`push_hub.py`); the entry's one unload
+    # callback, registered here, takes this lock out of it, and the last lock
+    # out stops it (`_LiveOptions`).
+    live.attach_push(tokens, logs, creds.uuid.hex())
+    entry.async_on_unload(live.async_unload_push)
+    # The notification switches' notice (rework #39): checked by the link at
+    # setup and daily, and on the triggers `_LiveOptions` starts; removed at
+    # unload (setup's read raises it again if anything is still off).
+    entry.async_on_unload(live.async_unload_push_switches)
+    # Whether the lock's push has reported a bolt move before (rework #12):
+    # push counts for the Logbook from the first answer on, before the next
+    # report. Before the listener starts, which tells the Logbook it is wanted.
+    link.restore_push_heard(entry.options.get(CONF_PUSH_HEARD))
+    link.set_push_heard_saver(_push_heard_saver(hass, entry))
+    await live.async_start_push()
+    # Our own auto-lock is driven entirely by the contact's transitions, so it
+    # is inert without one however it is configured.
+    link.set_autolock_delay(
+        autolock_seconds(entry.options.get(CONF_AUTOLOCK_DELAY))
+        if door_contact else None
     )
+    # The auto-lock waiting in its spot is kept across a restart (owner,
+    # 2026-10-08 evening): written into the options, which reload nothing.
+    link.set_autolock_saver(_autolock_saver(hass, entry))
+    cursor = ActivityCursor(hass, entry.entry_id)
+    await cursor.async_load()
+    link.set_activity_cursor(cursor)
+    # The changes that were waiting for a record before the restart
+    # (`link_ours.restore_waiting`, rework #50).
+    link.restore_waiting()
+    names = UserNames(hass, entry.entry_id)
+    await names.async_load()
+    if CONF_USER_NAMES in entry.data:
+        # Left by the config flow's sign-in, which has no store to write to.
+        # Moved into the store once, then taken out of the entry.
+        handed = entry.data[CONF_USER_NAMES]
+        stored, dropped = await names.async_replace(_people_from_entry(handed))
+        logs("user_names_fetched", source="sign_in", people=stored, dropped=dropped)
+        hass.config_entries.async_update_entry(
+            entry, data={k: v for k, v in entry.data.items() if k != CONF_USER_NAMES}
+        )
+    link.set_user_names(names)
+    logs("user_names_loaded", **names.to_log())
+    credentials = CredentialNames(hass, entry.entry_id)
+    await credentials.async_load()
+    if CONF_CREDENTIAL_NAMES in entry.data:
+        # The same hand-off for the lock's PINs, fingerprints, eBadges and
+        # RFID cards (rework #51, #54).
+        counts, dropped = await credentials.async_replace(
+            entry.data[CONF_CREDENTIAL_NAMES]
+            if isinstance(entry.data[CONF_CREDENTIAL_NAMES], list) else [])
+        logs("credential_names_fetched", source="sign_in", counts=counts,
+             dropped=dropped)
+        hass.config_entries.async_update_entry(
+            entry, data={k: v for k, v in entry.data.items()
+                         if k != CONF_CREDENTIAL_NAMES}
+        )
+    link.set_credential_names(credentials)
+    logs("credential_names_loaded", **credentials.to_log())
+    # Whether a Lockly sign-in is stored -- never the email or the hash. The
+    # account's one Repairs card is also settled here: raised while a lock of
+    # the account has no hash, cleared once none has (a reauth reloads).
+    logs("account_login", stored=async_settle_accounts(hass, entry))
+    if door_contact:
+        # The listener only reports changes; the door's state right now is
+        # read from the state machine so `secured` is not unknown until the
+        # first time the door moves.
+        current = hass.states.get(door_contact)
+        link.set_door_state(_contact_is_open(current.state if current else None))
+
+    # The inner `finally` is the load-bearing part here, not the `except`
+    # clauses below it. `async_start` connects, subscribes and arms the
+    # keepalive before the status read that can still fail, so an entry that
+    # reports failure can be holding a live connection with a running timer
+    # -- and it holds it forever, because Home Assistant never calls
+    # `async_unload_entry` for an entry that never finished setting up. On
+    # this lock that is the only BLE slot.
+    #
+    # Enumerating exception types cannot close that hole, and the previous
+    # version of this block tried: it named three and let every `proto` error
+    # escape uncaught. The `finally` covers anything, named or not.
+    started = False
+    try:
+        try:
+            # Apple Home mode for the first connect too (the Sidecar's
+            # cancel); the trigger confirms or undoes it after.
+            link.prime_homekit_paired()
+            # The lock's heartbeat (Step W3): every lock, before the first
+            # connect; it hears what the radios receive. Stopped at unload,
+            # and by `async_stop` when setup fails.
+            link.start_heartbeat()
+            entry.async_on_unload(link.stop_heartbeat)
+            await link.async_start()
+            # From here the lock's word turning paired checks the switches
+            # (`_on_homekit_paired`); setup's own check has run.
+            live.link_started = True
+            if door_contact:
+                # Listening from here, before anything else awaits, and the
+                # door's state read again: the seed above is from before the
+                # connect, and a door opened during it was heard by nobody --
+                # a restored auto-lock would have locked into the open door
+                # (code review 2026-10-09, finding 1).
+                live.subscribe_contact(door_contact)
+                current = hass.states.get(door_contact)
+                link.set_door_state(_contact_is_open(current.state if current else None))
+            # A resumed Report Log's first line, now that the lock is known.
+            await report.async_link_ready()
+            # The auto-lock that waited before the restart, now that the
+            # setup read has run and the door's state is seeded: back if the
+            # door is still shut and the bolt was not read locked.
+            link.restore_autolock_spot(entry.options.get(CONF_AUTOLOCK_SPOT))
+            # Forwarding is inside the guard on purpose. A platform that raises
+            # here fails the entry just as surely, and Home Assistant will not
+            # unload what it never finished setting up -- the link would be
+            # orphaned exactly as it would be by `async_start` failing.
+            entry.runtime_data = LocklyGattspeedData(link=link, logs=logs, tokens=tokens,
+                                                     report=report)
+            # The logbook logs file (owner, 2026-09-26): who asked for each
+            # command and by what route, and every Logbook row word for word,
+            # joined by the command's id. Developer logs, like the link's.
+            # Attached before the platforms exist, so a command made the
+            # moment the lock entity appears is written down too (review,
+            # 2026-09-27); `Logs` does no I/O until a record is written.
+            link.logbook = Logs(hass, kind=f"logbook-{address.replace(':', '')}",
+                                journal="logbook", address=address)
+            # Every log reply's raw body, one file a month (owner, 2026-11-22).
+            link.raw_log = Logs(hass, kind=f"rawlog-{address.replace(':', '')}",
+                                journal="rawlog", address=address)
+            # Who sent each command, on every lock (owner, 2026-10-07): the
+            # route it names (`via`) is what a Report Log is read for when a
+            # lock "unlocked by itself".
+            link.origins = CommandOrigins()
+            entry.async_on_unload(link.origins.async_start(hass))
+            # Whether this lock has a Logbook (Q-C), written down before the
+            # platforms ask; the sensor platform and the publisher read it.
+            link.eligibility.start()
+            await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+            # The Logbook rows that wait for the name of the phone the door's
+            # Sidecar heard (Steps N2, W5): fired unnamed at Home Assistant's
+            # stop and at unload.
+            from .row_hold import RowHold
+
+            link.row_hold = RowHold(hass, link)
+            entry.async_on_unload(link.row_hold.async_start())
+            # A fast change a push made during setup, before this, goes
+            # out now, stamped at its push or ack (`Dispatch.attach`, LC-97y).
+            entry.async_on_unload(
+                link.attach_publisher(_activity_publisher(hass, entry, link))
+            )
+            started = True
+            # The lock took the codes: a password-error or "System error"
+            # notice from before is done with (rework #71).
+            from .credential_actions import dismiss_sign_in_notice
+
+            dismiss_sign_in_notice(hass, address)
+        finally:
+            if not started:
+                # Stop before any handler writes an outcome: `async_stop`
+                # logs, and every handler below closes the logs file.
+                try:
+                    await link.async_stop()
+                except Exception as stop_err:  # noqa: BLE001
+                    # Cleanup must never replace the exception it is cleaning
+                    # up after. An exception raised in a `finally` supersedes
+                    # the one in flight, so a disconnect failing with a bare
+                    # `OSError` would turn a `CredentialError` into a retry
+                    # loop instead of a reauth prompt. Record it; let the
+                    # original reach its handler.
+                    logs("teardown_failed", error=type(stop_err).__name__,
+                         detail=str(stop_err))
+                # The push listeners leave and the notices go now, while the
+                # logs file is open, as at an unload (rework #73): Home
+                # Assistant runs the unload callbacks only after setup has
+                # failed, and their records would be dropped. Both do nothing
+                # the second time, when the callbacks run them again.
+                for leave in (live.async_unload_push_switches, live.async_unload_push):
+                    try:
+                        await leave()
+                    except Exception as leave_err:  # noqa: BLE001 - as above
+                        logs("teardown_failed", error=type(leave_err).__name__,
+                             detail=str(leave_err))
+    except CredentialError as err:
+        if err.sign_in:
+            # The third FF inside the hour (owner, 2026-10-24): the sign-in is
+            # open, and setup stops retrying until it is done.
+            await logs.async_close(outcome="credentials rejected")
+            raise ConfigEntryAuthFailed(str(err)) from err
+        # Any other refusal asks for no sign-in: Home Assistant retries the
+        # setup later and shows why; the hourly count goes on across retries.
+        logs("setup_failed", error=type(err).__name__, detail=str(err))
+        await logs.async_close(outcome="refused by the lock")
+        raise ConfigEntryNotReady(str(err)) from err
+    except UnsupportedModel as err:
+        # Not retryable and not an auth problem: refusing is the only safe
+        # reading of a lock type with no capability row, because guessing
+        # which opcode drives the motor is guessing at a front door.
+        await logs.async_close(outcome="unsupported model")
+        raise ConfigEntryNotReady(str(err)) from err
+    except (NotConnected, TimeoutError, OSError, BleakError) as err:
+        # `BleakError` too: bleak_retry_connector's "no radio can reach it"
+        # (`BleakOutOfConnectionSlotsError`) is one, and a lock no radio hears
+        # yet is not ready, not failed. Without it Home Assistant marked the
+        # entry failed and stopped retrying (2026-12-01, a silent lock).
+        logs("setup_failed", error=type(err).__name__, detail=str(err))
+        await logs.async_close(outcome="not ready")
+        raise ConfigEntryNotReady(str(err)) from err
+    except ProtoError as err:
+        # A frame we could not build or a reply we could not parse. Retrying
+        # changes nothing about *this* reply, but a lock that answers badly
+        # once can answer well later, and the alternative is an unhandled
+        # traceback in the user's log with no entity and no explanation.
+        logs("setup_failed_protocol", error=type(err).__name__, detail=str(err))
+        await logs.async_close(outcome="protocol error")
+        raise ConfigEntryNotReady(str(err)) from err
+    except LocklyError as err:
+        # Every other refusal from the link that is not a credential or model
+        # problem: the lock reported an error, answered for the wrong command,
+        # or reports itself unprovisioned. Retrying is the right default for
+        # all but the last, and the last says so in its message.
+        logs("setup_failed", error=type(err).__name__, detail=str(err))
+        await logs.async_close(outcome="lock refused")
+        raise ConfigEntryNotReady(str(err)) from err
+    except Exception as err:
+        # Nothing above expected this -- including a platform raising during
+        # forwarding. The link is already stopped by the `finally`; this
+        # exists so the logs file still ends with a summary record instead of
+        # stopping mid-run with nothing to say why.
+        logs("setup_failed_other", error=type(err).__name__)
+        await logs.async_close(outcome="setup failed")
+        raise
+
+    # The development overlay's recorders start only once the lock is up: a
+    # setup that is going to be retried must not open and close a recorder
+    # logs file on every attempt. Whether there is one, and whether it starts
+    # anything, is the overlay's to say; this never fails the entry -- the
+    # link is already running.
+    await _async_dev_lock_started(hass, entry, address, link, logs_enabled)
+    # A feature, not a recorder (owner, 2026-09-29, step 5): every install,
+    # with no option (rework #39). Only its logs file is development-only.
+    await live.async_start_homekit()
+    # Registered once the trigger has started, after the overlay's hook, so
+    # unload stops the trigger before the recorder's front closes (the
+    # reviewed order; `test_dev_homekit_lifecycle`).
+    entry.async_on_unload(live.async_unload_homekit)
+
+    # Every Option applies in place (owner, 2026-10-13, policy § 1
+    # *Switching*: "nothing need setup that need restart"): the options flow
+    # is a plain `OptionsFlow` and this listener applies what changed, with
+    # no reload and no link dropped. Home Assistant also calls it for a
+    # `data`-only update and for the keys runtime code writes into the
+    # options; neither changes what it compares, so neither applies anything.
+    # Reauth updates the entry and schedules the reload itself
+    # (`config_flow.py`): core reports `async_update_reload_and_abort` on an
+    # entry with an update listener (2026.9.3; an error from 2026.12.0).
+    entry.async_on_unload(entry.add_update_listener(live.async_updated))
+    # Every Sidecar card writes the lock it now follows (Step B #43).
+    note_lock_list_changed(hass, "lock_setup")
     return True
 
 
-async def _async_first_read(link: LocklyLink) -> None:
-    try:
-        await link.async_refresh()
-    except LocklyError as err:
-        _LOGGER.warning("%s: could not read the lock at startup: %s", link.name, err)
+def _autolock_saver(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry):
+    """Keep the waiting auto-lock in the entry's options, or clear it. No
+    update listener, so the write reloads nothing (as the Report Log keeps
+    its episode, `report_sink.py`)."""
+    def save(saved: dict | None) -> None:
+        options = {k: v for k, v in entry.options.items() if k != CONF_AUTOLOCK_SPOT}
+        if saved is not None:
+            options[CONF_AUTOLOCK_SPOT] = saved
+        hass.config_entries.async_update_entry(entry, options=options)
+    return save
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: LocklyConfigEntry) -> bool:
+def _push_heard_saver(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry):
+    """Keep the lock's first bolt-moving push report in the entry's options
+    (rework #12). A runtime key, not in `live_options._live_shape`, so the write applies
+    nothing."""
+    def save() -> None:
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_PUSH_HEARD: True})
+    return save
+
+
+def _people_from_entry(handed: Any) -> list[tuple[int, str, str]]:
+    """`CONF_USER_NAMES` as (user id, first, last), skipping anything malformed."""
+    people: list[tuple[int, str, str]] = []
+    for item in handed if isinstance(handed, list) else []:
+        if (isinstance(item, (list, tuple)) and len(item) == 3
+                and isinstance(item[0], int) and not isinstance(item[0], bool)):
+            people.append((item[0], str(item[1] or ""), str(item[2] or "")))
+    return people
+
+
+async def async_unload_entry(
+    hass: HomeAssistant, entry: LocklyGattspeedConfigEntry
+) -> bool:
+    if is_paddock(entry):
+        return await async_unload_paddock(hass, entry)
+    if is_sidecar_entry(entry):
+        return await async_unload_sidecar(hass, entry)
+    link = getattr(getattr(entry, "runtime_data", None), "link", None)
+    if (hold := getattr(link, "row_hold", None)) is not None:
+        # Held Logbook rows go now, unnamed, while the logs files are open.
+        hold.flush_all("unload")
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        await entry.runtime_data.async_stop()
+        data = entry.runtime_data
+        await data.link.async_stop()
+        if (live := _LIVE.get(entry.entry_id)) is not None:
+            # The listeners leave and the notices go now, while the logs files
+            # are open: Home Assistant runs the unload callbacks only after
+            # this returns, and their records would be dropped (rework #72).
+            # In the callbacks' own order (last registered first), so the
+            # notice is still recorded `why=unload`. Both do nothing the
+            # second time, when the callbacks run them again. A raise here
+            # must not stop the logs files below from closing.
+            try:
+                await live.async_unload_push_switches()
+                await live.async_unload_push()
+            except Exception as err:  # noqa: BLE001 - the unload goes on
+                data.logs("teardown_failed", error=type(err).__name__,
+                          detail=str(err))
+        if hold is not None:
+            # A row published while the platforms unloaded or the link
+            # stopped (a push, a log read) goes too, before the logs close.
+            hold.flush_all("unload")
+        await data.logs.async_close(outcome="unloaded")
+        if isinstance(data.link.logbook, Logs):
+            await data.link.logbook.async_close(outcome="unloaded")
+        if isinstance(data.link.raw_log, Logs):
+            await data.link.raw_log.async_close(outcome="unloaded")
+        # Every Sidecar card writes the lock it now follows (Step B #43).
+        note_lock_list_changed(hass, "lock_unload")
     return unloaded
+
+
+async def _async_dev_hook(name: str, warning: str, *args: Any, **kwargs: Any) -> Any:
+    """Await the development overlay's hook `name`, if there is an overlay
+    with one, and return what it returned.
+
+    Looked up by name on `overlay.dev()`, which `async_logs_ready` has already
+    asked in the executor, so it answers here from what it kept. No overlay,
+    or one without the hook: `None`, silently -- every published install.
+
+    A hook that raises an ordinary exception, or is not an awaitable function,
+    is one warning, `<warning>: <ExceptionClass>`, naming the exception's class
+    only -- never its message, a traceback or a path -- and `None`: setup goes
+    on without it. A cancellation, or any other `BaseException`, propagates.
+    The lock hooks return nothing; the Paddock's (`DEV_PADDOCK_HOOK`) returns
+    its private session, which is why the result is handed back.
+    """
+    from .overlay import dev  # noqa: PLC0415 -- found at the call, never bound at import
+
+    try:
+        module = dev()
+        hook = None if module is None else getattr(module, name, None)
+        if hook is not None:
+            return await hook(*args, **kwargs)
+    except Exception as err:  # noqa: BLE001 - the overlay never fails a lock
+        _LOGGER.warning("%s: %s", warning, type(err).__name__)
+    return None
+
+
+async def _async_dev_lock_started(hass: HomeAssistant, entry: Any, address: str,
+                                  link: LocklyLink, logs_enabled: bool) -> None:
+    """The development overlay's lock hook (`_async_dev_hook`), once the lock
+    is up. `logs_enabled` is the link front's developer writer as setup found
+    it; it is handed on, never acted on here: what to start is the overlay's
+    call."""
+    await _async_dev_hook(DEV_LOCK_HOOK, "Development recorders not started",
+                          hass, entry, address, link, logs_enabled=logs_enabled)
+
+
+async def _async_dev_lock_sensors(hass: HomeAssistant, entry: Any,
+                                  link: LocklyLink) -> list:
+    """The development overlay's sensors for a lock's device
+    (`_async_dev_hook`), asked by the sensor platform once per lock entry: a
+    list, empty on every install without the overlay, without the hook, or
+    whose hook failed or answered with anything but a list. Adding them is
+    the platform's."""
+    found = await _async_dev_hook(DEV_LOCK_SENSORS_HOOK, "Development lock sensors not added",
+                                  hass, entry, link)
+    return found if isinstance(found, list) else []
+
+
+async def _async_dev_lock_switches(hass: HomeAssistant, entry: Any,
+                                   link: LocklyLink) -> list:
+    """The development overlay's switches for a lock's device
+    (`_async_dev_hook`), asked by the switch platform once per lock entry: a
+    list, empty on every install without the overlay, without the hook, or
+    whose hook failed or answered with anything but a list, and for a link
+    that is no longer the entry's."""
+    live = _LIVE.get(entry.entry_id)
+    if live is None or live.link is not link:
+        return []
+    found = await _async_dev_hook(DEV_LOCK_SWITCHES_HOOK, "Development lock switches not added",
+                                  hass, entry, link)
+    return found if isinstance(found, list) else []
+
+
+async def _async_dev_lock_numbers(hass: HomeAssistant, entry: Any,
+                                  link: LocklyLink) -> list:
+    """The development overlay's numbers for a lock's device
+    (`_async_dev_hook`), asked by the number platform once per lock entry: a
+    list, empty on every install without the overlay, without the hook, or
+    whose hook failed or answered with anything but a list."""
+    found = await _async_dev_hook(DEV_LOCK_NUMBERS_HOOK, "Development lock numbers not added",
+                                  hass, entry, link)
+    return found if isinstance(found, list) else []
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: Any) -> None:
+    """A removed lock takes its stored Lockly token, radio record, names,
+    credential labels and activity cursor with it."""
+    if is_paddock(entry):
+        await async_forget_paddock(hass, entry)
+        return
+    if is_sidecar_entry(entry):
+        # A Sidecar's card gone takes its door with it, or the door's board:
+        # the Paddock reloads without it. Its own logs file is closed by
+        # now, so the record goes to the Paddock's.
+        async_check_paddock_doors(hass, None, leaving=entry)
+        return
+    from homeassistant.helpers.storage import Store
+
+    from .const import STORAGE_VERSION as ENTRY_STORAGE_VERSION
+    from .radio_record import RadioRecordStore
+    from .token_cache import async_remove_account_token
+
+    # Every Sidecar card writes the lock it now follows (Step B #43). Home
+    # Assistant has already dropped this entry from its list, so it is not
+    # among the locks. Before the storage removals, which can raise.
+    note_lock_list_changed(hass, "lock_removed")
+    # The account's Repairs card must not outlive the last lock that needed it.
+    # Before the storage removals, so one that raises cannot skip it.
+    async_forget_entry(hass, entry)
+    # The lock is forgotten on its account's Cloud Notifications device
+    # (rework #49), signed with the account's token as stored: no renewal and
+    # no sign-in, so a refused token cannot reach the other locks' sign-in.
+    # Before the account's token goes.
+    email = entry.data.get(CONF_EMAIL)
+    if email:
+        await fcm_hub.async_forget(hass, email, entry.entry_id, entry.data.get(CONF_LOCK_UUID),
+                                   None, fcm_hub.account_logs(hass, email))
+    # The account's one token goes with its last lock entry (LC-16).
+    await async_remove_account_token(hass, entry)
+    await RadioRecordStore(hass, entry.entry_id).async_remove()
+    # The lock's people, its credentials' labels and its activity cursor go
+    # with it too: a name never outlives the lock it was read for.
+    for suffix in ("names", "credentials", "activity"):
+        await Store(hass, ENTRY_STORAGE_VERSION,
+                    f"{DOMAIN}.{entry.entry_id}.{suffix}").async_remove()
+
+
+def _token_cache(hass: HomeAssistant, entry: Any, logs: Logs) -> Any:
+    """The entry's token cache, signing in with the stored email and hash."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    from .cloud import async_login_hashed
+    from .token_cache import CloudTokenCache
+
+    async def _login(email: str, password_hash: str) -> str:
+        return await async_login_hashed(async_get_clientsession(hass), email,
+                                        password_hash)
+
+    return CloudTokenCache(hass, entry, _login, logs)

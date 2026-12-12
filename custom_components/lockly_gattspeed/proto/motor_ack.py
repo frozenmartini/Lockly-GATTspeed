@@ -51,6 +51,15 @@ without exception. That is bit 0 always set -- the wired-sensor circuit, which
 reads 1 with no sensor fitted, exactly as in the status reply -- and bit 1 set
 when unlocked.
 
+**Bit 0 is the door, once a sensor is fitted** (checked on hardware
+2026-10-15 on a lock with its built-in door sensor mounted): 1 = open,
+0 = closed, in the ACK and in the status reply alike. With no sensor fitted it
+always reads 1, which is why the 2026-09-20 run saw it set on every ACK.
+**Nothing here uses it** (owner, 2026-10-16): the lock's door sensor is
+taken only from the Lockly cloud's push, and only if that push carries it
+live and consistently, which it did not. Bit 1 (the bolt bit) is not used
+either.
+
 **It is still not a bolt position, and there is deliberately no `locked`
 property on `MotorAck`.** Four reasons, none of which depend on timing:
 

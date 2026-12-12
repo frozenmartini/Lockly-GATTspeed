@@ -1,12 +1,22 @@
-"""Cloud enrolment -- sign in once, read this lock's codes.
+"""Cloud enrolment -- sign in, read this lock's codes and people.
 
-This is the one place the integration talks to a vendor server, and it runs
-**only in the config flow**. Nothing here is on the command path: the three
-values it fetches never expire, so once an entry exists this module is idle.
-That is why `iot_class` is `local_polling`.
+This is the one place the integration calls the vendor's REST server, and it
+runs **only in the config flow, the options flow's Names step, a token
+renewal and the codes refetch** (the Wi-Fi push listener is the only other
+thing that reaches a vendor server, and it only listens). Nothing here is
+on the command path: the three values it fetches never expire, so once an
+entry exists this module is idle, but for a token renewal, until the lock's
+master code is changed on the lock itself, or the owner asks for the account's
+names again. That is why
+`iot_class` stays `local_polling` (owner's decision, Step W2, 2026-10): the
+Wi-Fi push listener (`cloud_push.py`, public, behind Options -> *Wi-Fi push*)
+only hears the account's own reports and never sends one, and motor commands
+are local Bluetooth, so the integration still polls locally and is not a cloud
+push integration.
 
-Nothing from the sign-in is kept: not the email, not the password, not its
-hash and not the token. The entry keeps the chosen lock's codes only.
+The typed password is never kept. What the entry keeps is the account email
+and the password's SHA-256 hex -- the same value the app stores and re-sends
+to renew its 24-hour token -- so a later sign-in needs no form.
 
 ## Where every line of this came from
 
@@ -53,10 +63,12 @@ disassembly and the live server disagree on the encrypt side; `lockly#014`
 has the open ask back to re-check `l` at the byte boundary. Until that's
 resolved, trust the live result: it is what the server actually accepts.
 
-## The keys
+## What is not here
 
-The two RSA keys are in `cloud_keys.py`. They are the vendor app's own
-constants, shipped inside every copy of the app, and not secrets.
+The two RSA keys. They are in `cloud_keys.py`, recovered from the vendor's
+`libkey.so` and proved against the live server. If a build ever lacks them,
+every entry point below raises `CloudKeysUnavailable` and the config flow stops
+with `cloud_unavailable`: there is no route that takes the three values by hand.
 """
 
 from __future__ import annotations
@@ -65,7 +77,7 @@ import base64
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from cryptography.hazmat.primitives.ciphers import Cipher, modes
@@ -133,9 +145,17 @@ payload (`WrongPassword.java:158-186`), which is why this says "the app never
 relies on it" rather than "the server never sends it".
 """
 
-ENDPOINT_DEVICE_LIST_LEGACY = "getUserInfoAndDvList"
-"""`PGNetManager.java:848-849`. Not called. Kept named so the endpoint this
-integration shipped by mistake is greppable from the docstring above."""
+ENDPOINT_ROSTER = "acu/crdntl/list"
+"""The lock's people, one row per user id: `OWNER` at 0, a sub-admin at 1,
+family from 2. `userAcuId` on a row is exactly the `pwd_id` the lock's `0x94`
+log reports -- confirmed live 2026-09-22 -- and `name` / `lastName` are the
+names the app shows. `acu/list` has the same people without the owner and
+without a separate last name, which is why this endpoint and not that one.
+
+**The rows also carry access codes** (`pw`, `ebadge`, `ekey`). `parse_roster`
+keeps the id and the two names and nothing else, so no code ever leaves this
+module.
+"""
 
 # ── Request envelope ───────────────────────────────────────────────────────
 
@@ -172,7 +192,9 @@ class CloudError(Exception):
     """Anything that stopped the enrolment fetch.
 
     `cod` is the server's response code when one caused it, else None, and
-    `step` names the call that answered it (`"login"` or `"device list"`).
+    `step` names the call that answered it (`"login"`, `"device list"`,
+    `"user roster"`). A caller holding a stored login needs `step`: only a
+    refusal *of the login itself* says the stored credentials are wrong.
     """
 
     def __init__(self, message: str = "", cod: str | None = None,
@@ -200,8 +222,8 @@ class CloudTokenExpired(CloudError):
 
     Not an account problem: the token lasts 24 hours and renewing it means a
     fresh login (`TokenRenewInterceptor.isTokenExpired`). It must never drop a
-    stored login. Nothing retries on it today: Options → Names reports it as
-    unreachable and the person presses Submit again.
+    stored login. The token cache's `async_call` renews the token and runs
+    the call once more; a second refusal is the caller's error.
     """
 
 
@@ -241,6 +263,85 @@ _TOKEN_CODES = frozenset({"403", "407", "408"})
 
 
 @dataclass(frozen=True)
+class CloudUserName:
+    """One person on the lock: the `pwd_id` the `0x94` log reports, and names.
+
+    `repr` gives lengths only. A household's names are not logs material, and
+    a generated repr would put them in any traceback that holds one.
+    """
+
+    user_id: int
+    first: str
+    last: str
+
+    def __repr__(self) -> str:
+        return (f"CloudUserName(user_id={self.user_id}, first=<{len(self.first)} chars>, "
+                f"last=<{len(self.last)} chars>)")
+
+    __str__ = __repr__
+
+
+CREDENTIAL_KINDS = ("pin", "fingerprint", "ebadge", "card")
+"""The credential kinds the account's registry (`usrarr`) names: rework #51,
+RFID cards rework #54."""
+
+
+@dataclass(frozen=True)
+class CloudCredential:
+    """One PIN, fingerprint, eBadge or RFID card in the lock's registry
+    (`qrylknew`'s `usrarr`), rework #51 (cards #54): its kind, the slot the
+    lock's log reports as `pwd_id` (whatever its log opcode: the card locks
+    read `0x04`), and the label in the Lockly app.
+
+    `alt_slot` is a fingerprint's second number (`fpId`, the second scan the
+    app asks for): the lock logs either. A card's is read the same way, as the
+    app's join does, though the app never sets one for a card. `repr` gives lengths only, as
+    `CloudUserName`'s.
+    """
+
+    kind: str
+    slot: int
+    alt_slot: int | None
+    first: str
+    last: str
+
+    def __repr__(self) -> str:
+        return (f"CloudCredential(kind={self.kind!r}, slot={self.slot}, "
+                f"alt_slot={self.alt_slot}, first=<{len(self.first)} chars>, "
+                f"last=<{len(self.last)} chars>)")
+
+    __str__ = __repr__
+
+
+HUB_MATTER = "matter"
+"""A Matter Link hub (`PGH260...`): the hub the app reaches over MQTT."""
+HUB_SECURE_LINK = "secure_link"
+"""Any other `PGH...` hub: a Secure Link, reached over HTTP."""
+HUB_OTHER = "other"
+"""A hub serial of a shape the app does not know."""
+HUB_NONE = "none"
+
+
+def hub_kind_of(hubid: str) -> str:
+    """What the record's `hubid` says is attached, never the serial itself.
+
+    The app tells hubs apart by the serial's prefix alone: `PGH260` is the
+    Matter hub (`DeviceManager.A` -> `startsWith("PGH260")`) and any other
+    `PGH` is a Secure Link (`SECURE_LINK_PREFIX = "PGH"`). See the research
+    note `hub-detection-at-sign-in.md`. `hubver` is filled in on a lock with
+    no hub (checked live), so only `hubid` is read.
+    """
+    serial = hubid.strip().upper()
+    if not serial:
+        return HUB_NONE
+    if serial.startswith("PGH260"):
+        return HUB_MATTER
+    if serial.startswith("PGH"):
+        return HUB_SECURE_LINK
+    return HUB_OTHER
+
+
+@dataclass(frozen=True)
 class CloudLock:
     """One lock from the account, decrypted.
 
@@ -256,13 +357,45 @@ class CloudLock:
     master_code: str
     uuid_hex: str
     house_code: str
+    roster_id: str = ""
+    """The record's `ID` exactly as the server sent it -- the lock uuid, so a
+    credential like `uuid_hex` -- for the roster request's `dv`."""
+    admin_acu_id: int = 0
+    """The record's `userAcuId`: whose people the roster lists. 0 is the owner."""
+    user_names: tuple[CloudUserName, ...] | None = None
+    """The lock's people, or None when the roster could not be read."""
+    credentials: tuple[CloudCredential, ...] | None = None
+    """The lock's PINs, fingerprints, eBadges and RFID cards by slot
+    (`usrarr`, rework #51 and #54), or None when the record carried no readable registry."""
+    credentials_skipped: int = 0
+    """Registry rows of a kind not named (a face, another `ekeyType`): a count only."""
+    hub_kind: str = HUB_NONE
+    """Which hub is attached, from `hubid`'s prefix: `HUB_*`. The serial is
+    the owner's hardware, so it is read here and dropped."""
+    wifi_set_up: bool = False
+    """The lock's own Wi-Fi is set up: `clientId` is non-empty. The id itself
+    is dropped."""
+    property_id: int | None = None
+    """The record's `propertyId`: the Lockly home the lock is in, or None when
+    the record carries no integer one. Never logged."""
+    property_name: str | None = None
+    """The name of that home, from the reply's `pr`. Shown only on the home
+    picker; never logged."""
+    hub_incomplete: bool = False
+    """A hub serial without the `iotdm` the app's `isPairHub()` also wants.
+    Not seen live; kept so a reply showing it can be told apart."""
 
     def __repr__(self) -> str:
+        names = "unread" if self.user_names is None else f"{len(self.user_names)} people"
+        creds = ("unread" if self.credentials is None
+                 else f"{len(self.credentials)} credentials")
         return (
             f"CloudLock(name={self.name!r}, ble_name={self.ble_name!r}, "
             f"model={self.model!r}, master_code=<{len(self.master_code)} digits>, "
             f"uuid_hex=<{len(self.uuid_hex)} hex chars>, "
-            f"house_code=<{len(self.house_code)} digits>)"
+            f"house_code=<{len(self.house_code)} digits>, names=<{names}>, "
+            f"credentials=<{creds}>, "
+            f"hub_kind={self.hub_kind!r}, wifi_set_up={self.wifi_set_up!r})"
         )
 
     __str__ = __repr__
@@ -312,8 +445,8 @@ def _b64d(value: str) -> bytes:
 def cloud_available() -> bool:
     """Whether the cloud route can run at all in this build.
 
-    The config flow asks this once, at the top, and skips straight to the
-    manual form when it is false. Keeping the question here rather than
+    The config flow asks this once, at the top, and stops with
+    `cloud_unavailable` when it is false. Keeping the question here rather than
     reaching into `cloud_keys` from the flow means supplying the keys needs
     no change anywhere else.
     """
@@ -324,8 +457,7 @@ def _require_keys() -> None:
     if not cloud_available():
         raise CloudKeysUnavailable(
             "The Lockly cloud RSA keys are not available in this build, so "
-            "credentials cannot be fetched from the account. Enter the lock's "
-            "master code, lock ID and access code by hand instead."
+            "credentials cannot be fetched from the account."
         )
 
 
@@ -460,9 +592,9 @@ def strip_des3_padding(data: bytes) -> bytes:
     """Remove whichever trailing pad is actually present.
 
     **We pad one way and the server pads another, and only the live server
-    could say so.** `des3_encrypt` zero-pads, which is what the native library
-    does on the way out and what the server accepted from us at login. The
-    records it sends *back* are PKCS#5-padded, so stripping zeros left the pad
+    could say so.** `des3_encrypt` pads PKCS#7 (since 2026-09-22; it zero-padded
+    before, as the native library disassembles). The records the server sends
+    *back* are PKCS#5-padded, so stripping zeros left the pad
     bytes on the JSON and every record failed to parse -- reported to the owner
     as "that account has no locks with usable codes on it", on an account with
     a lock. Found 2026-09-20, against the real server, after the endpoint fix
@@ -544,6 +676,13 @@ def build_post_body(para: str, email: str, locale: str = DEFAULT_LOCALE) -> dict
     }
 
 
+STEP_LOGIN = "login"
+STEP_ROSTER = "user roster"
+STEP_DEVICE_LIST = "device list"
+"""The `step` a `CloudError` names. Callers test `STEP_LOGIN` to tell a
+refused login, which is never repeated, from a later call's failure."""
+
+
 def check_cod(body: Any, what: str) -> None:
     """Raise the right error class for a non-200 `cod`."""
     if not isinstance(body, dict):
@@ -557,6 +696,130 @@ def check_cod(body: Any, what: str) -> None:
     if cod in _TOKEN_CODES:
         raise CloudTokenExpired(f"{what}: {meaning} (cod {cod})", cod=cod, step=what)
     raise CloudProtocolError(f"{what}: {meaning} (cod {cod})", cod=cod, step=what)
+
+
+def _as_int(value: Any, default: Any) -> Any:
+    """An int from an int or a string of digits; `default` for anything else.
+    `bool` is refused: `True` is an int to Python and a user id to nobody."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return default
+
+
+def split_name(name: str, last: str) -> tuple[str, str]:
+    """(first, last) from a roster row's `name` and `lastName`.
+
+    Live on 2026-09-22 `name` was the whole name -- first, a space, then
+    exactly `lastName` -- on both rows. So the first name is `name` with that
+    surname taken off the end, which keeps a two-word first name whole. When
+    `name` does not end with the surname it is taken as the first name alone;
+    when there is no surname, the first word is the first name.
+    """
+    name, last = " ".join(name.split()), " ".join(last.split())
+    if last and name != last:
+        if name.endswith(" " + last):
+            return name[: -len(last) - 1], last
+        return name, last
+    first, _, rest = name.partition(" ")
+    return first, rest
+
+
+def parse_roster(body: Any) -> tuple[CloudUserName, ...]:
+    """The id and the two names from each `acuMediumList` row -- nothing else.
+
+    Every other field on the row is dropped here, including the access codes
+    `pw`, `ebadge` and `ekey`. A row with no usable id or no name is skipped;
+    so is a second row for an id already seen, keeping the first.
+    """
+    rows = body.get("acuMediumList")
+    if rows is None:
+        return ()
+    if not isinstance(rows, list):
+        raise CloudProtocolError("user roster: 'acuMediumList' was not a list")
+    people: dict[int, CloudUserName] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        user_id = _as_int(row.get("userAcuId"), None)
+        # 0xFFFF is the log's "nobody"; nothing may be named onto it.
+        if user_id is None or not 0 <= user_id < 0xFFFF:
+            continue
+        first, last = split_name(str(row.get("name") or ""), str(row.get("lastName") or ""))
+        if first or last:
+            people.setdefault(user_id, CloudUserName(user_id, first, last))
+    return tuple(people[k] for k in sorted(people))
+
+
+_SLOT_MAX = 0xFFFE
+"""The highest slot a credential may name: `0xFFFF` is the log's "nobody"."""
+
+_EBADGE_EKEY_TYPES = frozenset({"B", "NB"})
+"""A `P` row's `ekeyType` for an eBadge: "B", and "NB" for the newer kind the
+app writes (`UserAccount.setEkeyType`, `isNewEBadge`); the app takes both as
+one (`UserAccount.isAppKey`)."""
+
+
+def parse_credentials(value: Any, session_key: bytes | None = None
+                      ) -> tuple[tuple[CloudCredential, ...] | None, int]:
+    """The lock's registry (`usrarr`, `List<UserAccount>` in the app) as
+    `(credentials, skipped)`, rework #51. `credentials` is None when there is
+    no readable list; `skipped` counts rows of a kind not named here (a face,
+    another `ekeyType`).
+
+    The joins are the app's (Lockly Home 1.5.7, `UserManager.a0` / `V0`): a
+    PIN's and an eBadge's `pid` is the record's `pwd_id`; a fingerprint's and an
+    RFID card's is `pid` or `fpId`. `dutype` `F` is a fingerprint, `R` a card
+    whatever its `ekeyType` (rework #54: the lock picks a card's slot and the
+    app saves it as `pid`); `P` with `ekeyType` "" a PIN, with "B" or "NB" an
+    eBadge. Only the kind, the two numbers and the two
+    names are kept: every other field (codes, dates, privileges) is dropped
+    here. A slot must be 1 to `_SLOT_MAX`; a row with no name is skipped; the
+    first row of each (kind, slot) wins.
+
+    The list normally arrives inside the already-decrypted record; a string
+    is tried as 3DES under the session key, and one that does not decrypt
+    gives None.
+    """
+    if isinstance(value, str) and value.strip() and session_key is not None:
+        try:
+            value = json.loads(des3_decrypt(session_key, value))
+        except (CloudProtocolError, ValueError, TypeError):
+            return None, 0
+    if not isinstance(value, list):
+        return None, 0
+    found: dict[tuple[str, int], CloudCredential] = {}
+    skipped = 0
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        dutype = str(row.get("dutype") or "").strip().upper()
+        ekey = str(row.get("ekeyType") or "").strip().upper()
+        if dutype == "F":
+            kind = "fingerprint"
+        elif dutype == "R":
+            kind = "card"
+        elif dutype == "P" and ekey == "":
+            kind = "pin"
+        elif dutype == "P" and ekey in _EBADGE_EKEY_TYPES:
+            kind = "ebadge"
+        else:
+            skipped += 1
+            continue
+        slot = _as_int(row.get("pid"), None)
+        if slot is None or not 1 <= slot <= _SLOT_MAX:
+            continue
+        alt = (_as_int(row.get("fpId"), None) if kind in ("fingerprint", "card")
+               else None)
+        if alt is not None and (alt == slot or not 0 <= alt <= _SLOT_MAX):
+            alt = None
+        first = " ".join(str(row.get("fn") or "").split())
+        last = " ".join(str(row.get("ln") or "").split())
+        if first or last:
+            found.setdefault((kind, slot), CloudCredential(kind, slot, alt, first, last))
+    order = {k: i for i, k in enumerate(CREDENTIAL_KINDS)}
+    return tuple(found[k] for k in sorted(found, key=lambda k: (order[k[0]], k[1]))), skipped
 
 
 def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
@@ -582,6 +845,10 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
     A record that will not decrypt or parse is skipped rather than fatal: one
     unreadable lock on a multi-lock account should not stop the others being
     offered, and the caller reports an empty list as its own failure.
+
+    The home: `propertyId` per record and `pr` in the envelope, Lockly Home
+    1.5.7's `PropertyModel` (`id`, `name`); `pr`'s fields are not yet seen on a
+    live reply, so a `pr` of another shape gives no names and never raises.
     """
     records: list[Any] = []
     for key in ("dl", "sludl"):
@@ -589,6 +856,18 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
         if not isinstance(part, list):
             raise CloudProtocolError(f"device list: {key!r} was not a list")
         records.extend(part)
+
+    property_names: dict[int, str] = {}
+    properties = body.get("pr")
+    if isinstance(properties, list):
+        for item in properties:
+            if not isinstance(item, dict):
+                continue
+            prop_id = item.get("id")
+            prop_name = item.get("name")
+            if (isinstance(prop_id, int) and not isinstance(prop_id, bool)
+                    and isinstance(prop_name, str) and prop_name.strip()):
+                property_names[prop_id] = prop_name.strip()
 
     unreadable = 0
     incomplete = 0
@@ -606,6 +885,14 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
             fields = json.loads(plaintext)
             if not isinstance(fields, dict):
                 raise CloudProtocolError("record did not decrypt to a JSON object")
+            # `hubid` and `clientId` identify the owner's hardware: only what
+            # they mean is kept. Missing keys (older payloads) read as no hub
+            # and no Wi-Fi.
+            hub_kind = hub_kind_of(str(fields.get("hubid") or ""))
+            credentials, skipped = parse_credentials(fields.get("usrarr"), session_key)
+            pid = fields.get("propertyId")
+            property_id = (pid if isinstance(pid, int) and not isinstance(pid, bool)
+                           else None)
             lock = CloudLock(
                 name=str(fields.get("na") or "").strip(),
                 ble_name=str(fields.get("blename") or "").strip(),
@@ -613,6 +900,19 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
                 master_code=str(fields.get("mc") or "").strip(),
                 uuid_hex=str(fields.get("ID") or "").strip().lower(),
                 house_code=str(fields.get("hc") or "").strip(),
+                roster_id=str(fields.get("ID") or "").strip(),
+                # Absent on older payloads, where the app's model defaults to
+                # 0 -- the owner.
+                admin_acu_id=_as_int(fields.get("userAcuId"), 0),
+                credentials=credentials,
+                credentials_skipped=skipped,
+                hub_kind=hub_kind,
+                wifi_set_up=bool(str(fields.get("clientId") or "").strip()),
+                property_id=property_id,
+                property_name=(None if property_id is None
+                               else property_names.get(property_id)),
+                hub_incomplete=(hub_kind != HUB_NONE
+                                and not str(fields.get("iotdm") or "").strip()),
             )
         except (CloudProtocolError, ValueError, TypeError) as err:
             unreadable += 1
@@ -649,23 +949,43 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
     return locks
 
 
+def shared_names(locks: list[CloudLock]) -> frozenset[str]:
+    """Every lock name that more than one lock of `locks` carries.
+
+    A Lockly notification names a lock only by its name, so two locks of one
+    account with the same name cannot be told apart by it. Each name is
+    stripped, empty names are left out, and names are compared exactly (case
+    counts).
+    """
+    seen: set[str] = set()
+    shared: set[str] = set()
+    for lock in locks:
+        name = lock.name.strip()
+        if not name:
+            continue
+        if name in seen:
+            shared.add(name)
+        seen.add(name)
+    return frozenset(shared)
+
+
 # ── The two calls ──────────────────────────────────────────────────────────
 
 
-def _timeout() -> Any:
+def _timeout(total: float) -> Any:
     """A `ClientTimeout` when aiohttp is present, a plain float otherwise.
 
     aiohttp deprecated bare numbers for this argument and removes them in 4.0,
-    so passing `REQUEST_TIMEOUT_S` straight through would work today and stop
-    working on an upgrade. The import is local because nothing else in this
-    module needs aiohttp, which is what keeps it unit-testable against a
-    scripted session object.
+    so passing `total` straight through would work today and stop working on
+    an upgrade. The import is local because nothing else in this module needs
+    aiohttp, which is what keeps it unit-testable against a scripted session
+    object.
     """
     try:
         from aiohttp import ClientTimeout
     except ImportError:  # pragma: no cover -- only outside Home Assistant
-        return REQUEST_TIMEOUT_S
-    return ClientTimeout(total=REQUEST_TIMEOUT_S)
+        return total
+    return ClientTimeout(total=total)
 
 
 def _client_errors() -> tuple[type[BaseException], ...]:
@@ -701,7 +1021,7 @@ async def _post(session: Any, endpoint: str, body: dict[str, str], token: str | 
         headers["Authorization"] = token
     try:
         async with session.post(
-            API_BASE + endpoint, json=body, headers=headers, timeout=_timeout()
+            API_BASE + endpoint, json=body, headers=headers, timeout=_timeout(REQUEST_TIMEOUT_S)
         ) as response:
             # `content_type=None` because the server's declared type is not
             # guaranteed to be application/json and aiohttp is strict by
@@ -736,7 +1056,7 @@ async def async_login_hashed(session: Any, email: str, password_hash: str) -> st
     body, headers = await _post(
         session, ENDPOINT_LOGIN, build_post_body(para, email), token=None
     )
-    check_cod(body, "login")
+    check_cod(body, STEP_LOGIN)
     token = headers.get("Authorization") or ""
     if not token:
         raise CloudProtocolError("login succeeded but carried no Authorization header")
@@ -744,10 +1064,27 @@ async def async_login_hashed(session: Any, email: str, password_hash: str) -> st
     return token
 
 
-async def async_fetch_locks(session: Any, token: str, email: str) -> list[CloudLock]:
-    """Fetch the account's locks with their credentials."""
-    locks, _ = await _async_fetch_locks_and_key(session, token, email)
-    return locks
+async def async_fetch_user_names(
+    session: Any, token: str, email: str, session_key: bytes, lock: CloudLock
+) -> tuple[CloudUserName, ...]:
+    """The lock's people from `acu/crdntl/list`, in the device list's session.
+
+    `para` is 3DES under the device list's session key, and `dvid` is empty,
+    as on every post-login call -- the shape `probe_cloud_fields.py` proved
+    live on 2026-09-22.
+    """
+    if not lock.roster_id:
+        raise CloudProtocolError("user roster: the lock record carried no id")
+    para = des3_encrypt(
+        session_key,
+        json.dumps({"dv": lock.roster_id, "adminAcuId": lock.admin_acu_id},
+                   separators=(",", ":")),
+    )
+    body = build_post_body(para, email)
+    body["dvid"] = ""
+    reply, _ = await _post(session, ENDPOINT_ROSTER, body, token=token)
+    check_cod(reply, STEP_ROSTER)
+    return parse_roster(reply)
 
 
 async def _async_fetch_locks_and_key(
@@ -759,7 +1096,7 @@ async def _async_fetch_locks_and_key(
     body, _ = await _post(
         session, ENDPOINT_DEVICE_LIST, build_post_body(para, email), token=token
     )
-    check_cod(body, "device list")
+    check_cod(body, STEP_DEVICE_LIST)
 
     wrapped = body.get("key")
     if not wrapped:
@@ -774,10 +1111,30 @@ async def _async_fetch_locks_and_key(
 async def async_fetch_account(
     session: Any, email: str, password_hash: str
 ) -> list[CloudLock]:
-    """Sign in with the password hash and fetch the account's locks.
+    """Sign in with the password hash and fetch in one step.
 
-    One sign-in, once, in the config flow. Nothing from it is kept but the
-    chosen lock's three codes.
+    Each lock comes back with its people too, read in the same session. A
+    roster that cannot be read leaves that lock's `user_names` None and is
+    otherwise ignored: names are a nicety, and the codes are the enrolment.
     """
     token = await async_login_hashed(session, email, password_hash)
-    return await async_fetch_locks(session, token, email)
+    return await async_fetch_account_with_token(session, token, email)
+
+
+async def async_fetch_account_with_token(
+    session: Any, token: str, email: str
+) -> list[CloudLock]:
+    """`async_fetch_account` with a token already in hand -- the shared,
+    stored one (`token_cache.py`) -- so no login is spent on it."""
+    locks, session_key = await _async_fetch_locks_and_key(session, token, email)
+    named: list[CloudLock] = []
+    for lock in locks:
+        try:
+            people = await async_fetch_user_names(session, token, email, session_key, lock)
+        except (CloudError, ValueError, TypeError) as err:
+            _LOGGER.debug("user roster for %s not read: %s",
+                          lock.name or "<unnamed lock>", type(err).__name__)
+            named.append(lock)
+        else:
+            named.append(replace(lock, user_names=people))
+    return named

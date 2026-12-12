@@ -27,20 +27,10 @@ from .errors import ProtoError
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .crypto import aes_ecb_decrypt, crc8_ok
+from .crypto import MAGIC, aes_ecb_decrypt, crc8_ok
 
-MAGIC = bytes((0xA1, 0xB2, 0xC3, 0xD4))
 ACK_PREFIX = 0x0A
 """First byte of a normal reply code."""
-
-NAK_PREFIX = 0x0C
-"""First byte of a negative acknowledgement.
-
-Seen in only one place in the whole application -- a hard-coded frame literal
-and one string comparison -- so the prefix is confirmed for two opcodes and
-generalised. The *offset* of the error byte is certain; this prefix is not.
-Treat a non-0x0A prefix as an error regardless of its value.
-"""
 
 ERROR_CODE_OFFSET = 8
 MIN_FRAME = 10
@@ -96,9 +86,9 @@ TRANSPORT_ERRORS = frozenset({0xF5})
 """The frame did not reach the lock intact -- a link fault, not a refusal.
 
 Read by `LocklyLink._classify`, which logs it as `transport_error` rather than
-`lock_error` so the two are distinguishable in a logs file. It deliberately
-does **not** drive a retry: a read is safe to repeat and a motor command never
-is, and no caller currently needs the distinction at runtime.
+`lock_error` so the two are distinguishable in a logs file. It is raised as
+`TransportRefused` (Step RT, RT-15): a read loop reads it as "try again", and
+a motor press as any refusal. This table drives no retry itself.
 
 The constant name in the application disagrees with its own string --
 `..._CRC_VERIFICATION` against "a hiccup with the Bluetooth connection". The

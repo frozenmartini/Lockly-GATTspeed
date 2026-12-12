@@ -1,13 +1,12 @@
 """The one base class everything in this package raises.
 
-**Why this exists.** Before it, the package raised three unrelated bases
-across six exceptions: `UnknownLockType` and `OpcodeNotAllowed` from bare
-`Exception`, and `FieldError`, `ReplyError`, `MotorAckParseError` and
-`StatusParseError` from `ValueError`. Nothing tied them together, so a caller
-had to enumerate all six to handle "the protocol layer refused this" -- and
-the integration's setup path enumerated three of them and let the rest escape.
-That left a connected, keepalive-holding link running behind a config entry
-that had reported failure, holding the lock's only BLE slot.
+**Why this exists.** Without it the package's exceptions would share no base
+below `Exception`: `UnknownLockType` and `OpcodeNotAllowed` stand alone, and
+the field, reply, access-log and parse errors are `ValueError`s. A caller
+would have to enumerate them all to handle "the protocol layer refused this",
+and one that missed a class would let it escape: a setup path that did would
+leave a connected, keepalive-holding link running behind a config entry that
+had reported failure, holding the lock's only BLE slot.
 
 A caller that wants to handle every protocol refusal catches `ProtoError`. One
 that wants to distinguish them catches the specific class, as before.

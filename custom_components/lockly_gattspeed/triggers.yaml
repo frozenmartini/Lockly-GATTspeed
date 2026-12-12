@@ -1,0 +1,111 @@
+# The automation editor's Lockly triggers (owner, 2026-12-10). Type A: one
+# trigger per thing that happens. Type B: all_in_one. The Lockly Dispatch
+# Automation (owner, 2026-12-11): dispatch_automation. The forms are drawn
+# from this file; the words are in strings.json (`triggers`, `selector`).
+.door_fields: &door_person
+  required: false
+  context:
+    filter_target: target
+  selector:
+    state:
+      multiple: true
+      hide_states:
+        - unavailable
+        - unknown
+
+.door_target: &door_target
+  entity:
+    integration: lockly_gattspeed
+    domain: sensor
+    device_class: enum
+
+.phone: &phone
+  target:
+    entity:
+      integration: lockly_gattspeed
+      domain: device_tracker
+
+door_unlocked:
+  target: *door_target
+  fields:
+    person: *door_person
+    method:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: method
+          options: [keypad, oac, fingerprint, card, ebadge, face, multi_tier, twin_credential, duress, sub_admin, alexa, google, app, hand, exit_button, home_key, home_app, zwave, ha_command, auto_unlock, other]
+
+door_locked:
+  target: *door_target
+  fields:
+    person: *door_person
+    method:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: method
+          options: [keypad, app, hand, lock_buttons, hardware_autolock, ebadge, alexa, google, home_key, home_app, zwave, ha_command, ha_autolock, auto_unlock, other]
+
+phone_arrived: *phone
+phone_left: *phone
+auto_unlock_connect_press: *phone
+auto_unlock_press: *phone
+
+all_in_one:
+  fields:
+    what:
+      required: true
+      selector:
+        select:
+          translation_key: what
+          options: [door_unlocked, door_locked, phone_arrived, phone_left, auto_unlock_connect_press, auto_unlock_press]
+    lock:
+      required: false
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: lockly_gattspeed
+              domain: lock
+    phone:
+      required: false
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: lockly_gattspeed
+              domain: device_tracker
+    method:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: method
+          options: [keypad, oac, fingerprint, card, ebadge, face, multi_tier, twin_credential, duress, sub_admin, alexa, google, app, hand, exit_button, lock_buttons, hardware_autolock, home_key, home_app, zwave, ha_command, ha_autolock, auto_unlock, other]
+    person:
+      required: false
+      selector:
+        text:
+          multiple: true
+
+dispatch_automation:
+  target: *door_target
+  fields:
+    action:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: action
+          options: [unlocked, locked]
+    person: *door_person
+    method:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: dispatch_method
+          options: [keypad, oac, fingerprint, face, card, ebadge, home_key, multi_tier, twin_credential, duress, sub_admin, lock_buttons, hand, exit_button, app, home_app, alexa, google, zwave, ha_command, hardware_autolock, ha_autolock, auto_unlock, auto_unlock_connect_press, auto_unlock_press, other]

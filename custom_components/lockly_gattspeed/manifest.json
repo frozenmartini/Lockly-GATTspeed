@@ -3,15 +3,41 @@
   "name": "Lockly GATTspeed",
   "bluetooth": [
     { "local_name": "PGK*", "connectable": true },
-    { "local_name": "PGD*", "connectable": true }
+    { "local_name": "PGD*", "connectable": true },
+    { "local_name": "LOCKLY4H*", "connectable": true },
+    { "local_name": "LOCKLYYA*", "connectable": true },
+    { "local_name": "LOCKLY2B*", "connectable": true },
+    { "local_name": "LOCKLY5B*", "connectable": true },
+    { "local_name": "LOCKLYSB*", "connectable": true },
+    { "local_name": "LOCKLYVB*", "connectable": true },
+    { "local_name": "LOCKLY2A*", "connectable": true },
+    { "local_name": "LOCKLYAA*", "connectable": true },
+    { "local_name": "LOCKLY7A*", "connectable": true },
+    { "local_name": "LOCKLYPA*", "connectable": true },
+    { "local_name": "LOCKLYHB*", "connectable": true },
+    { "local_name": "LOCKLYJB*", "connectable": true },
+    { "local_name": "LOCKLYTB*", "connectable": true },
+    { "local_name": "LOCKLYDB*", "connectable": true },
+    { "local_name": "LOCKLYCA*", "connectable": true },
+    { "local_name": "LOCKLY1B*", "connectable": true },
+    { "local_name": "LOCKLY4B*", "connectable": true },
+    { "local_name": "LOCKLYFB*", "connectable": true },
+    { "local_name": "LOCKLYLB*", "connectable": true },
+    { "local_name": "LOCKLY1A*", "connectable": true },
+    { "local_name": "LOCKLY9A*", "connectable": true },
+    { "local_name": "LOCKLYPB*", "connectable": true }
   ],
-  "codeowners": ["@frozenmartini"],
+  "codeowners": [
+    "@frozenmartini"
+  ],
   "config_flow": true,
-  "dependencies": ["bluetooth_adapters"],
-  "documentation": "https://github.com/frozenmartini/Lockly-GATTspeed",
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/frozenmartini/lockly-gattspeed",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/frozenmartini/Lockly-GATTspeed/issues",
+  "issue_tracker": "https://github.com/frozenmartini/lockly-gattspeed/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.7.0"
 }

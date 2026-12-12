@@ -1,0 +1,32 @@
+# The automation editor's Lockly conditions, type D (owner, 2026-12-10). The
+# words are in strings.json (`conditions`, `selector`).
+last_used_by:
+  target:
+    entity:
+      integration: lockly_gattspeed
+      domain: sensor
+      device_class: enum
+  fields:
+    person:
+      required: true
+      context:
+        filter_target: target
+      selector:
+        state:
+          multiple: true
+          hide_states:
+            - unavailable
+            - unknown
+    method:
+      required: false
+      selector:
+        select:
+          multiple: true
+          translation_key: method
+          options: [keypad, oac, fingerprint, card, ebadge, face, multi_tier, twin_credential, duress, sub_admin, alexa, google, app, hand, exit_button, lock_buttons, hardware_autolock, home_key, home_app, zwave, ha_command, ha_autolock, auto_unlock, other]
+
+phone_home:
+  target:
+    entity:
+      integration: lockly_gattspeed
+      domain: device_tracker

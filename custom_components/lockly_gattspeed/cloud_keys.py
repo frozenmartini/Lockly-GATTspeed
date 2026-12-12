@@ -1,4 +1,7 @@
-"""The two RSA keys the cloud enrolment path needs.
+"""The vendor constants the cloud paths need: two RSA keys, the push broker,
+and the Cloud Notifications push server and Firebase app (rework #49).
+
+The rest of this docstring is about the two RSA keys.
 
 **To a reviewer or a secret scanner: these are not credentials, and there is
 nothing to rotate, vault or move to an environment variable.** They are
@@ -102,3 +105,59 @@ CLIENT_PRIVATE_KEY_DER_B64: str | None = (
     "xrOFRvMjIhMm"
 )
 """PKCS#8 PrivateKeyInfo DER, base64. Decrypts the session `key`. Native `d`."""
+
+
+# -- The push broker --------------------------------------------------------
+#
+# The vendor's MQTT broker, for the listen-only Wi-Fi push (`cloud_push.py`).
+# None of these three is a secret, in the same class as the keys above: the
+# host name is hard-coded in the vendor's application and is the same for
+# every user; the pin is the SHA-256 of the broker's own self-signed
+# certificate, which the broker shows to anyone who connects. The account's
+# own topic and credentials are the owner's and are never written here.
+
+BROKER_HOST: str = 'mqttuswest02-lb-001-b5ed8c5e37b3a497.elb.us-west-2.amazonaws.com'
+"""The vendor's MQTT broker, a host name (not an address) shared by every
+user of the vendor's application. Not a secret."""
+
+BROKER_PORT: int = 8883
+"""The broker's TLS port (8883). Not a secret."""
+
+BROKER_CERT_PINS: tuple[str, ...] = (
+    '5dddacdbef3288d1edd63ffafafd38b9021d85091e26c5dab53199f245cf1cae',
+    'e95e1ca745bed8539029f86328143b96f621277af3846498ba6343d205a288ea',
+)
+"""SHA-256 of the broker's certificate (DER), lower-case hex. The listener
+checks the broker's certificate against these before a single credential byte
+is sent: the certificate is self-signed and carries no name that matches the
+host, so this pin replaces the hostname and CA checks. Not a secret."""
+
+
+# -- Cloud Notifications (rework #49) ---------------------------------------
+#
+# The vendor's push server and the vendor's Firebase app, for the Cloud
+# Notifications listener (`fcm_register.py`). None of these four is a secret,
+# in the same class as the keys and the broker above: each is compiled into
+# the vendor's application and is the same in every install of it, and the
+# Firebase values name the application to Google; they grant no access to any
+# account. They ship here on purpose, as the keys and the broker do. The
+# device's own registration, its keys and its tokens are made at run time and
+# are never written here.
+
+MPPS_BASE: str = "https://apiserv04c.lockly.com/mpps/v1/"
+"""The base address of the vendor's push server (`registrations`, `channel`),
+compiled into the vendor's application and the same for every user.
+Not a secret."""
+
+FIREBASE_PROJECT_ID: str = "lockly-99af8"
+"""The Firebase project id of the vendor's application (its `project_id`),
+the same in every install. Not a secret."""
+
+FIREBASE_APP_ID: str = "1:270071416700:android:602627f289b98de9a046f9"
+"""The Google app id of the vendor's application (its `google_app_id`), the
+same in every install. Not a secret."""
+
+FIREBASE_API_KEY: str = "AIzaSyDrrY_vIvRjFWZJYjERORRmMBg54d2l93w"
+"""The Google API key of the vendor's application (its `google_api_key`),
+compiled into it and the same in every install; it names the application to
+Firebase and opens no account. Not a secret."""

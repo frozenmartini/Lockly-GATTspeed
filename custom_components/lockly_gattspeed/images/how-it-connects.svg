@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 860" width="640" height="860" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>Tap Lock on your phone: Home Assistant sends it straight to the lock over Bluetooth, not through the Lockly cloud</title>
+  <style>
+    /* The still picture: what shows when the viewer has Reduce Motion on */
+    .pulse, .pulse-up, .tap { opacity: 0; }
+    .st-unlocked, .cmd-lock, .cmd-unlock, .btn-unlock { opacity: 0; }
+    .tap { transform-box: fill-box; transform-origin: center; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tap        { animation: tap 7s infinite; }
+      .pulse-up   { animation: up 7s linear infinite; }
+      .pulse      { animation: across 7s linear infinite; }
+      .shackle    { animation: shackle 7s infinite; }
+      .badge      { animation: badge 7s infinite; }
+      .st-locked  { animation: st-locked 7s infinite; }
+      .st-unlocked{ animation: st-unlocked 7s infinite; }
+      .cmd-static { opacity: 0; }
+      .cmd-lock, .btn-lock     { animation: cmd-lock 7s infinite; }
+      .cmd-unlock, .btn-unlock { animation: cmd-unlock 7s infinite; }
+    }
+
+    /* 0-28 %: a tap on Lock goes phone -> Home Assistant -> lock; 50-78 %: Unlock does */
+    @keyframes tap {
+      0%   { opacity: 0; transform: scale(0.6); }
+      1%   { opacity: 1; transform: scale(0.6); }
+      9%   { opacity: 0; transform: scale(1.6); }
+      50%  { opacity: 0; transform: scale(0.6); }
+      51%  { opacity: 1; transform: scale(0.6); }
+      59%  { opacity: 0; transform: scale(1.6); }
+      100% { opacity: 0; transform: scale(0.6); }
+    }
+    @keyframes up {
+      0%, 3%    { opacity: 0; transform: translateY(0); }
+      4%        { opacity: 1; transform: translateY(0); }
+      12%       { opacity: 1; transform: translateY(-58px); }
+      13%       { opacity: 0; transform: translateY(-58px); }
+      14%, 53%  { opacity: 0; transform: translateY(0); }
+      54%       { opacity: 1; transform: translateY(0); }
+      62%       { opacity: 1; transform: translateY(-58px); }
+      63%       { opacity: 0; transform: translateY(-58px); }
+      64%, 100% { opacity: 0; transform: translateY(0); }
+    }
+    @keyframes across {
+      0%, 12%   { opacity: 0; transform: translateX(0); }
+      13%       { opacity: 1; transform: translateX(0); }
+      26%       { opacity: 1; transform: translateX(196px); }
+      28%       { opacity: 0; transform: translateX(196px); }
+      29%, 62%  { opacity: 0; transform: translateX(0); }
+      63%       { opacity: 1; transform: translateX(0); }
+      76%       { opacity: 1; transform: translateX(196px); }
+      78%       { opacity: 0; transform: translateX(196px); }
+      79%, 100% { opacity: 0; transform: translateX(0); }
+    }
+    @keyframes shackle {
+      0%, 25%   { transform: translateY(-9px); }
+      27%, 75%  { transform: translateY(0); }
+      77%, 100% { transform: translateY(-9px); }
+    }
+    @keyframes badge {
+      0%, 25%   { fill: #EF6C00; }
+      27%, 75%  { fill: #2E7D32; }
+      77%, 100% { fill: #EF6C00; }
+    }
+    @keyframes st-locked {
+      0%, 25%   { opacity: 0; }
+      27%, 75%  { opacity: 1; }
+      77%, 100% { opacity: 0; }
+    }
+    @keyframes st-unlocked {
+      0%, 25%   { opacity: 1; }
+      27%, 75%  { opacity: 0; }
+      77%, 100% { opacity: 1; }
+    }
+    @keyframes cmd-lock {
+      0%, 46%   { opacity: 1; }
+      49%, 97%  { opacity: 0; }
+      100%      { opacity: 1; }
+    }
+    @keyframes cmd-unlock {
+      0%, 46%   { opacity: 0; }
+      49%, 97%  { opacity: 1; }
+      100%      { opacity: 0; }
+    }
+  </style>
+  <defs>
+    <marker id="g-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="3.5" markerHeight="3.5" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2E7D32"/>
+    </marker>
+    <marker id="b-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#1565C0"/>
+    </marker>
+    <marker id="grey-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#9E9E9E"/>
+    </marker>
+  </defs>
+
+  <!-- card -->
+  <rect x="1" y="1" width="638" height="858" rx="20" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="2"/>
+
+  <!-- cloud links: dashed and faded, they are not the command path -->
+  <g opacity="0.75">
+    <path d="M150 318 L258 166" stroke="#9E9E9E" stroke-width="3.5" stroke-dasharray="10 8" fill="none" marker-end="url(#grey-end)"/>
+    <path d="M382 166 L490 318" stroke="#9E9E9E" stroke-width="3.5" stroke-dasharray="10 8" fill="none"/>
+    <text x="182" y="250" font-size="21" fill="#616161" text-anchor="end">setup only</text>
+    <text x="452" y="250" font-size="21" fill="#616161" text-anchor="start">app's Wi-Fi</text>
+  </g>
+
+  <!-- cloud -->
+  <g transform="translate(306 125) scale(1.25)">
+    <path d="M-70 30 a32 32 0 0 1 4 -63 a44 44 0 0 1 84 -10 a36 36 0 0 1 52 34 a26 26 0 0 1 0 39 z" fill="#F5F5F5" stroke="#9E9E9E" stroke-width="2.6"/>
+  </g>
+  <text x="320" y="138" font-size="24" font-weight="600" fill="#616161" text-anchor="middle">Lockly cloud</text>
+
+  <!-- Home Assistant -->
+  <rect x="20" y="320" width="190" height="200" rx="18" fill="#E3F2FD" stroke="#1565C0" stroke-width="3.5"/>
+  <g transform="translate(115 388)">
+    <path d="M-36 28 L-36 -8 L0 -42 L36 -8 L36 28 z" fill="#18BCF2" stroke="#1565C0" stroke-width="3.5" stroke-linejoin="round"/>
+    <circle cx="0" cy="-5" r="7" fill="#FFFFFF"/>
+    <path d="M0 2 L0 28" stroke="#FFFFFF" stroke-width="3.5"/>
+  </g>
+  <text x="115" y="468" font-size="21" font-weight="600" fill="#1565C0" text-anchor="middle">Home Assistant</text>
+  <text x="115" y="496" font-size="16" fill="#1565C0" text-anchor="middle">+ Lockly GATTspeed</text>
+
+  <!-- Lock -->
+  <rect x="430" y="320" width="190" height="200" rx="18" fill="#E8F5E9" stroke="#2E7D32" stroke-width="3.5"/>
+  <g transform="translate(525 388) scale(0.9)">
+    <rect x="-26" y="-50" width="52" height="98" rx="11" fill="#37474F"/>
+    <g fill="#B0BEC5">
+      <circle cx="-11" cy="-30" r="4"/><circle cx="0" cy="-30" r="4"/><circle cx="11" cy="-30" r="4"/>
+      <circle cx="-11" cy="-17" r="4"/><circle cx="0" cy="-17" r="4"/><circle cx="11" cy="-17" r="4"/>
+      <circle cx="-11" cy="-4" r="4"/><circle cx="0" cy="-4" r="4"/><circle cx="11" cy="-4" r="4"/>
+    </g>
+    <rect x="-15" y="18" width="30" height="20" rx="4" fill="#78909C"/>
+    <!-- padlock badge: shackle down and green when locked -->
+    <g transform="translate(52 -46)">
+      <circle class="badge" r="21" fill="#2E7D32"/>
+      <path class="shackle" d="M-7 -1 v-6 a7 7 0 0 1 14 0 v6" stroke="#FFFFFF" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      <rect x="-10" y="-2" width="20" height="14" rx="3" fill="#FFFFFF"/>
+    </g>
+  </g>
+  <text x="525" y="468" font-size="21" font-weight="600" fill="#2E7D32" text-anchor="middle">Lockly lock</text>
+  <text class="st-locked" x="525" y="496" font-size="18" font-weight="700" fill="#2E7D32" text-anchor="middle">Locked</text>
+  <text class="st-unlocked" x="525" y="496" font-size="18" font-weight="700" fill="#EF6C00" text-anchor="middle">Unlocked</text>
+
+  <!-- direct Bluetooth link: the command path -->
+  <text x="320" y="382" font-size="19" font-weight="700" fill="#2E7D32" text-anchor="middle">Bluetooth, direct</text>
+  <path d="M215 420 L425 420" stroke="#2E7D32" stroke-width="8" fill="none" marker-start="url(#g-end)" marker-end="url(#g-end)"/>
+  <circle class="pulse" cx="222" cy="420" r="11" fill="#66BB6A" stroke="#FFFFFF" stroke-width="3"/>
+  <circle cx="320" cy="420" r="26" fill="#FFFFFF" stroke="#2E7D32" stroke-width="4.5"/>
+  <path d="M310 408 L330 432 L320 442 L320 398 L330 408 L310 432" stroke="#2E7D32" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <text class="cmd-static" x="320" y="478" font-size="21" fill="#2E7D32" text-anchor="middle">lock · unlock</text>
+  <text class="cmd-lock" x="320" y="478" font-size="21" fill="#2E7D32" text-anchor="middle">lock →</text>
+  <text class="cmd-unlock" x="320" y="478" font-size="21" fill="#2E7D32" text-anchor="middle">unlock →</text>
+
+  <!-- phone -> Home Assistant -->
+  <path d="M115 594 L115 530" stroke="#1565C0" stroke-width="6" fill="none" marker-end="url(#b-end)"/>
+  <circle class="pulse-up" cx="115" cy="590" r="9" fill="#64B5F6" stroke="#FFFFFF" stroke-width="3"/>
+
+  <!-- phone -->
+  <rect x="70" y="600" width="90" height="168" rx="16" fill="#263238"/>
+  <rect x="77" y="614" width="76" height="140" rx="8" fill="#ECEFF1"/>
+  <rect x="100" y="605" width="30" height="4" rx="2" fill="#546E7A"/>
+  <text x="115" y="656" font-size="13" font-weight="600" fill="#37474F" text-anchor="middle">Front door</text>
+  <rect x="85" y="700" width="60" height="30" rx="15" fill="#1565C0"/>
+  <text class="btn-lock" x="115" y="720" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">Lock</text>
+  <text class="btn-unlock" x="115" y="720" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">Unlock</text>
+  <circle class="tap" cx="115" cy="715" r="22" fill="none" stroke="#1565C0" stroke-width="3"/>
+  <text x="185" y="668" font-size="22" font-weight="600" fill="#37474F">Your phone</text>
+  <text x="185" y="696" font-size="18" fill="#546E7A">Home Assistant app</text>
+
+  <text x="320" y="822" font-size="22" fill="#424242" text-anchor="middle">Commands never go through the cloud.</text>
+</svg>
