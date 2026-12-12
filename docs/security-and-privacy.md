@@ -66,7 +66,7 @@ Your lock, the Lockly app and a Secure Link hub can each communicate independent
 
 ## How Lockly GATTspeed talks to Lockly
 
-> **How Lockly GATTspeed talks to Lockly.** Lockly GATTspeed was independently implemented from a study of the Lockly Android apps. It is not made, approved or supported by Lockly. When it contacts Lockly's servers (to sign in, fetch your lock's codes and people's names, and register for Cloud Notifications), it sends the same requests the Lockly Android app sends, so Lockly's servers see it as the app on an Android phone. Cloud Notifications reach Home Assistant through Google's push service, as the app's notifications reach a phone.
+> **How Lockly GATTspeed talks to Lockly.** Lockly GATTspeed was independently implemented from a study of the Lockly Android apps. It is not made, approved or supported by Lockly. When it contacts Lockly's servers (to sign in, fetch your lock's codes and people's names, and register for Cloud Notifications), it sends the same requests the Lockly Android app sends, so Lockly's servers see it as the app on an Android phone. Cloud Notifications reach Home Assistant through Google's push service, as the app's notifications reach a phone. The connection to Google's push service is adapted from [firebase-messaging](https://github.com/sdb9696/firebase-messaging) by sdb9696 (MIT License).
 >
 > Locking and unlocking never go through Lockly's servers: they go over Bluetooth from Home Assistant to the lock. If Lockly changes its app or servers, signing in and Cloud Notifications may stop working until Lockly GATTspeed is updated. Locking and unlocking keep working with the codes already saved.
 

@@ -4,7 +4,7 @@
     "step": {
       "bluetooth_confirm": {
         "title": "Add {name}",
-        "description": "{diagram}\n\nSet up {name}? Home Assistant hears it at {rssi} dBm, through {source}. Below about -85 dBm the connection can drop while the bolt is moving; an ESPHome Bluetooth proxy placed near the lock is the usual fix. Once it hears the lock, it is tried alongside the other radios that do, and the radios that connect fastest are tried first; there is nothing to set. The next step signs in to your Lockly account to read this lock's codes, then tries them on the lock before anything is saved."
+        "description": "Set up {name}? Home Assistant hears it at {rssi} dBm, through {source}. Below about -85 dBm the connection can drop while the bolt is moving; an ESPHome Bluetooth proxy placed near the lock is the usual fix. Once it hears the lock, it is tried alongside the other radios that do, and the radios that connect fastest are tried first; there is nothing to set. The next step signs in to your Lockly account to read this lock's codes, then tries them on the lock before anything is saved."
       },
       "user": {
         "title": "Add to Lockly GATTspeed",
@@ -21,14 +21,14 @@
       },
       "lock": {
         "title": "Choose a lock",
-        "description": "{diagram}\n\nLocks currently in range, strongest signal first. The dBm figure is how well Home Assistant hears each one right now -- closer to zero is stronger, and below about -85 dBm the connection can drop while the bolt is moving. If yours is missing, operate it once so it advertises, then try again.",
+        "description": "Locks currently in range, strongest signal first. The dBm figure is how well Home Assistant hears each one right now -- closer to zero is stronger, and below about -85 dBm the connection can drop while the bolt is moving. If yours is missing, operate it once so it advertises, then try again.",
         "data": {
           "address": "Lock"
         }
       },
       "cloud": {
         "title": "Sign in to Lockly",
-        "description": "{diagram}\n\nReads this lock's codes, and the names of the people on it, from your Lockly account. Your password itself is never saved or written to any log. Home Assistant keeps your email address and a one-way hash of the password -- the same thing the Lockly app keeps -- so it can read names again later without asking. The lock's codes do not expire. Controlling the lock over Bluetooth does not need the account; while *Cloud Notifications* is on in the options, the account also carries the lock's own reports to Home Assistant.",
+        "description": "Reads this lock's codes, and the names of the people on it, from your Lockly account. Your password itself is never saved or written to any log. Home Assistant keeps your email address and a one-way hash of the password -- the same thing the Lockly app keeps -- so it can read names again later without asking. The lock's codes do not expire. Controlling the lock over Bluetooth does not need the account; while *Cloud Notifications* is on in the options, the account also carries the lock's own reports to Home Assistant.",
         "data": {
           "email": "Email address",
           "password": "Password"
@@ -85,7 +85,6 @@
     "step": {
       "init": {
         "title": "Lockly GATTspeed options",
-        "description": "{diagram}",
         "menu_options": {
           "door_contact": "Door contact sensor",
           "autolock": "Auto-lock",
@@ -151,7 +150,7 @@
       },
       "apple_home": {
         "title": "Apple Home",
-        "description": "{picture}\n\n{state}\n\nA lock paired to Apple Home announces every change of its bolt over Bluetooth, for Apple's own hubs: a turn by hand, a key, the lock's own auto-lock, or a command from the Home app. Lockly GATTspeed listens for that announcement. It shows the new bolt position at once and, when an Apple hub holds the pairing, lets go of the lock so the hub can read it, then reads the lock's history once the hub has finished, so Home Assistant shows who moved the bolt within seconds. If the lock is paired to Home Assistant's own HomeKit Device integration rather than to an Apple hub, no hub reads the lock, so Lockly GATTspeed keeps its connection through a change.\n\nNothing is sent to Apple and nothing of Apple's is decrypted: the announcement only says that something changed, and the lock's own history says what. There is nothing to switch here: Lockly GATTspeed follows the lock itself, and acts only while the lock says it is paired to Apple Home."
+        "description": "{state}\n\nA lock paired to Apple Home announces every change of its bolt over Bluetooth, for Apple's own hubs: a turn by hand, a key, the lock's own auto-lock, or a command from the Home app. Lockly GATTspeed listens for that announcement. It shows the new bolt position at once and, when an Apple hub holds the pairing, lets go of the lock so the hub can read it, then reads the lock's history once the hub has finished, so Home Assistant shows who moved the bolt within seconds. If the lock is paired to Home Assistant's own HomeKit Device integration rather than to an Apple hub, no hub reads the lock, so Lockly GATTspeed keeps its connection through a change.\n\nNothing is sent to Apple and nothing of Apple's is decrypted: the announcement only says that something changed, and the lock's own history says what. There is nothing to switch here: Lockly GATTspeed follows the lock itself, and acts only while the lock says it is paired to Apple Home."
       },
       "push": {
         "title": "Cloud Notifications",

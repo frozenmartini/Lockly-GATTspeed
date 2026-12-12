@@ -20,8 +20,9 @@ verbatim and wait the integration's own REST time-out. ``async_step`` writes
 one ``fcm_register`` record per Lockly call; no record holds a token, the
 device pair, a key, the device id, a channel, an address or a server's text.
 
-Google's steps follow the firebase-messaging project (its registration
-module), which carries this notice:
+Google's steps follow the firebase-messaging project
+(https://github.com/sdb9696/firebase-messaging, its registration module),
+which carries this notice:
 
 MIT License
 

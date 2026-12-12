@@ -9,7 +9,8 @@ client: `FcmSupervisor` starts a new client after its wait.
 
 The connection is adapted from the firebase-messaging project's client, and
 the supervisor from rework #49's bench watcher, which wrapped that client. The
-firebase-messaging project carries this notice:
+firebase-messaging project (https://github.com/sdb9696/firebase-messaging)
+carries this notice:
 
     MIT License
 

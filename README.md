@@ -1,104 +1,78 @@
 # Lockly GATTspeed
 
-A Home Assistant integration that locks and unlocks a Lockly smart lock **directly over
-Bluetooth**: no Lockly hub, and no cloud when you lock or unlock.
+Lockly GATTspeed is a Home Assistant integration that lets you lock and unlock your Lockly lock **directly over Bluetooth**, even when your internet is down. GATTspeed uses Lockly's servers only to sign in, get your lock's codes and people's names, and receive optional [Cloud Notifications](docs/how-it-works.md#cloud-notifications). On older-command locks, the names are the labels for PINs, fingerprints, eBadges and cards in the Lockly app.
 
-> **One model only.** This release supports the **Lockly Visage Zeno Series, model
-> `PGK728WRHK`** (lock type 105), the only model tested on a real lock. Setup stops on any
-> other model with *"This lock model is not supported yet"*.
+Keep your Lockly app for firmware updates and Lockly's own features. If you have a hub, keep it too so you can still use the app away from home.
 
-This is a first, deliberately small release: one lock entity. A fuller release will follow.
+<!-- PICTURE: A diagram showing the Bluetooth connection from Home Assistant to the lock, alongside the Lockly app's connection through its hub. -->
 
-Not affiliated with or endorsed by Lockly.
+## Will it work with my lock?
 
-## What you need
+Look up your lock by name in the [model list](docs/supported-models.md) and check the firmware listed for your model code.
 
-- The lock: a **Lockly Visage Zeno Series, model `PGK728WRHK`**.
+- The **Visage Zeno Series** works with GATTspeed.
+- The **Secure Plus Deadbolt** works with GATTspeed, optionally with a Secure Link hub.
 
-  <img src="https://lockly.com/cdn/shop/files/PGK728WRHKSN_01_main_R1.webp?width=600" alt="Lockly Visage Zeno Series smart lock, model PGK728WRHK" width="240">
+The model list shows each model's status (verified, supported or unsupported).
 
-- Home Assistant 2026.9 or later, with its **Bluetooth** integration working, and a Bluetooth
-  radio in range of the lock. That can be the Home Assistant machine's own adapter, a USB dongle,
-  or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near the
-  door. Signal strength matters more than anything else here; a proxy near the door is the
-  reliable choice. A proxy on **ESPHome 2026.10.0 or later** lets go of a connect attempt the
-  moment it is told to; an older proxy still works, but an attempt it was told to give up can keep
-  that board busy for up to 20 seconds. Shelly devices acting as Bluetooth proxies can only
-  listen, so one of the radios above is still needed to connect.
-- The **Lockly account** the lock is registered to, for one sign-in at setup.
+<details>
+<summary>Show the supported locks and hubs</summary>
 
-## Install
+<table>
+<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01a-visage-zeno.png" width="120" alt="Visage Zeno Series"><br>Visage Zeno Series</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/08-secure-pro-zeno.png" width="120" alt="Secure Pro Zeno Series"><br>Secure Pro Zeno Series</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/07-pin-genie-pro-zeno.png" width="120" alt="PIN Genie Pro Zeno Series"><br>PIN Genie Pro Zeno Series</td></tr>
+<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-secure-pro-deadbolt-2025.png" width="120" alt="Secure Pro Deadbolt (2025)"><br>Secure Pro Deadbolt (2025)</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/05-secure-pro-latch-2025.png" width="120" alt="Secure Pro Latch (2025)"><br>Secure Pro Latch (2025)</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01b-vision-zeno.png" width="120" alt="Vision Zeno Series"><br>Vision Zeno Series</td></tr>
+<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/02-secure-plus-deadbolt.png" width="120" alt="Secure Plus Deadbolt"><br>Secure Plus Deadbolt</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/03-secure-plus-latch.png" width="120" alt="Secure Plus Latch"><br>Secure Plus Latch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/06-vision-elite.png" width="120" alt="Vision Elite"><br>Vision Elite</td></tr>
+<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/11-model-7s.png" width="120" alt="Model 7S"><br>Model 7S</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/10-model-6s.png" width="120" alt="Model 6S"><br>Model 6S</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/09-touch-pgd7y.png" width="120" alt="Flex Touch"><br>Flex Touch</td></tr>
+<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/12-touch-pgd7a.png" width="120" alt="Access Touch"><br>Access Touch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13a-secure-link-hub.png" width="120" alt="Secure Link Wi-Fi Hub"><br>Secure Link Wi-Fi Hub</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13b-matter-link-hub.png" width="120" alt="Matter Link Hub"><br>Matter Link Hub</td></tr>
+</table>
 
-**HACS:** search for **Lockly GATTspeed** in HACS, download it, and restart Home Assistant.
-If it does not show up yet, add this repository to HACS as a custom repository (type
-*Integration*) first.
+</details>
 
-**By hand:** copy `custom_components/lockly_gattspeed/` into your Home Assistant
-`custom_components/` folder and restart.
+## What you get in Home Assistant
 
-## Set up
+Use the [lock entity](docs/using-the-lock.md#the-lock) to lock or unlock the door and see the bolt's state. The [other entities](docs/using-the-lock.md#entities) show the battery level, whether GATTspeed is connected and which Bluetooth radio carried the last command. The **Report Log** switch records a file you can send with a problem report.
 
-1. Home Assistant discovers the lock over Bluetooth. Open **Settings → Devices & services** and
-   add it. You can also add *Lockly GATTspeed* yourself and pick the lock.
-2. Sign in with your Lockly account. This fetches the lock's codes. If the account has more than
-   one lock, pick this one.
-3. The integration connects to the lock once, checks the codes and the model, and lets go. Only
-   then is the lock added.
+A [feed](docs/how-it-works.md#how-home-assistant-hears-changes-the-feeds) tells Home Assistant about a change it didn't make. Depending on your lock and setup, the feed can be the door sensor, the Apple Home broadcast, the Bluetooth broadcast or [Cloud Notifications](docs/how-it-works.md#cloud-notifications). If your lock supports Cloud Notifications and you've set up its Wi-Fi in the Lockly app, GATTspeed can hear changes from the **Lockly Cloud Notification Server**.
 
-## How it works
+Once your lock qualifies for a [Logbook](docs/using-the-lock.md#the-logbook-sensor) through one of these feeds, you can see how the door was locked or unlocked and who used it when a name is available. With a Logbook, your automations can also listen for [`lockly_gattspeed_event`](docs/automations.md#the-event-lockly_gattspeed_event) when someone locks or unlocks the door.
 
-You get one entity: the **lock**.
+In [the lock's settings](docs/settings.md#door-contact-sensor), you can choose a door contact, a separate sensor on your door, and set how long the Home Assistant auto-lock waits after the door shuts.
 
-Each lock or unlock connects to the lock, reads its status, sends the command **once**, reads the
-lock's own log to see where the bolt went, and disconnects. Expect a few seconds per command,
-longer on a weak signal. Between commands the integration is not connected, so the lock stays free
-for the Lockly app, Apple Home and anything else.
+## Install and set up
 
-The lock entity shows:
+1. Open the **Marketplace** in Home Assistant and search for **Lockly GATTspeed** under **Browse**. Open the listing, select **Install** and restart Home Assistant. To [install by hand](docs/install-and-setup.md#install), copy `custom_components/lockly_gattspeed/` into the `custom_components/` folder in your Home Assistant configuration folder, then restart Home Assistant.
+2. Close the Lockly app on nearby phones. In **Settings → Devices & services**, select **Add** for the discovered lock, or select **Add integration → Lockly GATTspeed** and choose your lock.
+3. Sign in with the Lockly account that owns the lock. Choose your home and lock if asked. GATTspeed connects over Bluetooth, tests the codes, reads the lock's status and checks its model before adding it. The [setup guide](docs/install-and-setup.md#add-the-lock) walks you through each screen.
 
-- **Locking / Unlocking** while the command is sent,
-- **Locked / Unlocked** from the lock's answer and its log,
-- **Jammed** if the lock logs a jam for the command,
-- **Unknown** if the lock did not answer. The command is never repeated automatically.
+## Before you rely on it
 
-Between commands nothing is read. A change made at the lock (keypad, fingerprint, key, the Lockly
-app, or the lock's own auto-lock timer) shows at the next command, or when Home Assistant restarts.
+You need [Home Assistant 2026.10 or later](docs/user-guide.md#home-assistant-and-bluetooth), with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts [one Bluetooth connection at a time](docs/how-it-works.md#one-connection-at-a-time). GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
 
-## What is stored
+Anyone who can use your Home Assistant can unlock your door. The [security guide](docs/security-and-privacy.md#what-home-assistant-stores) explains what Home Assistant keeps. If you use a Matter Link hub or have a lock paired to an Apple Home hub, check the [limits for your setup](docs/troubleshooting-and-limits.md#hubs-camera-locks-and-apple-home).
 
-Only what a Bluetooth command needs: the lock's Bluetooth address, its name, and three codes from
-your Lockly account (the master code, the lock's uuid and its house code). Your email, your
-password, its hash and the Lockly sign-in are **not** stored. The Lockly cloud is contacted only
-during setup.
+## User guide
 
-If the lock's master code is changed later, remove the lock from Home Assistant and add it again.
-
-## Security
-
-- **Commands are encrypted, and only your master code and the lock's own id can read them.**
-  Before a command leaves Home Assistant it is scrambled with AES, using a key built from your
-  Lockly master code and the lock's id — neither of which is ever sent over the air. Someone
-  listening to the Bluetooth nearby sees only scrambled bytes: they cannot read a command, and
-  cannot alter one and have the lock accept it (any change to the scrambled bytes fails the lock's
-  own checks).
-- **A recorded command cannot be replayed to open or close the door.** Each command carries a
-  timestamp and the lock refuses a stale one. We checked this on the real lock: a command captured
-  and sent again 5 seconds later, and again 30 seconds later, was refused both times and the bolt
-  did not move. (Checked on one model, the PGK728WRHK, at those two delays only.)
-- **Anyone who can use your Home Assistant can unlock your door.** That is where the real control
-  sits — protect your Home Assistant accordingly.
-- **A lock or unlock is sent once and never retried**, whatever happens. If the lock does not
-  confirm, the integration leaves the door as it is and tells you, rather than sending the command
-  again.
+- [Start here](docs/user-guide.md) to check what you need.
+- [Supported models](docs/supported-models.md) lists each model's status, model codes and firmware limits.
+- [Install and set up](docs/install-and-setup.md) explains how to add or remove a lock.
+- [How it works](docs/how-it-works.md) explains how GATTspeed connects and hears about changes at the door.
+- [Using the lock](docs/using-the-lock.md) explains the lock's states, entities and messages.
+- [The lock's settings](docs/settings.md) covers the door contact, timers, Apple Home and notifications.
+- [Automations and several locks](docs/automations.md) shows how to use a lock event in an automation and how to tell your locks apart.
+- [Security and privacy](docs/security-and-privacy.md) explains how GATTspeed protects commands and what it sends to Lockly.
+- [Troubleshooting and limits](docs/troubleshooting-and-limits.md) explains notices, how to report a problem and the limits.
 
 ## How it was made
 
-Independently implemented from a study of the Lockly Android app. The integration carries the
+Independently implemented from a study of the Lockly Android apps. The integration carries the
 Lockly app's own cloud sign-in constants (`cloud_keys.py`), which the app ships to every phone.
+Cloud Notifications' connection to Google's push service is adapted from
+[firebase-messaging](https://github.com/sdb9696/firebase-messaging) by sdb9696 (MIT License).
+
+Not affiliated with or endorsed by Lockly.
 
 ## License
 
-The code is under the [MIT License](LICENSE). This README, its Marketplace version and every image in the
-repository, including the integration's icon and logo, are not: they may be displayed and copied for normal use,
-installation, development and contribution to this project, but not reused as the documentation or branding of
-another project. See [NOTICE.md](NOTICE.md).
+The code and the user guide's text are under the [MIT License](LICENSE). This README, its Marketplace version and every
+image in the repository are not: they may be displayed and copied for normal use, installation, development and contribution
+to this project, but not reused as the documentation or branding of another project. See [NOTICE.md](NOTICE.md).

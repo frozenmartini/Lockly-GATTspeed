@@ -84,7 +84,6 @@ from .sidecar_config_flow import (
     _async_enabled,
     _enabled,
 )
-from .diagram import async_apple_home_picture, async_diagram
 from .const import (
     AUTOLOCK_CHOICES,
     AUTOLOCK_OFF,
@@ -206,9 +205,6 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         # (email, password SHA-256 hex) from a sign-in that worked. The typed
         # password itself is dropped as soon as it is hashed.
         self._cloud_login: tuple[str, str] | None = None
-        # The "how it connects" picture's markdown (`diagram.py`), read by the
-        # sign-in step for `_show_cloud`, which is not async.
-        self._diagram = ""
         self._siblings_shared: int | None = None
         """Set by `_finish` when a sign-in was passed to the account's other
         locks: how many were updated. None when there was no login."""
@@ -245,7 +241,6 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "name": self._ble_name or self._address or "",
                 **self._signal(),
-                "diagram": await async_diagram(self.hass),
             },
         )
 
@@ -338,7 +333,6 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="lock",
-            description_placeholders={"diagram": await async_diagram(self.hass)},
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ADDRESS): vol.In(
@@ -368,7 +362,6 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         need no form. Also kept: the three values the BLE path needs, which do
         not expire.
         """
-        self._diagram = await async_diagram(self.hass)
         if not cloud_available():
             # No RSA key material in this build. There is no second route to
             # fall back to any more, so say so plainly rather than show a form
@@ -520,8 +513,7 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
                 {vol.Required(CONF_EMAIL): str, vol.Required(CONF_PASSWORD): str}
             ),
             errors=errors or {},
-            description_placeholders={"name": self._ble_name or self._address or "",
-                                      "diagram": self._diagram},
+            description_placeholders={"name": self._ble_name or self._address or ""},
         )
 
     async def async_step_pick_lock(
@@ -1084,8 +1076,7 @@ class LocklyOptionsFlow(OptionsFlow):
         if self.config_entry.data.get(CONF_WIFI_SET_UP) is True:
             options.insert(options.index("dispatch"), "push")
         return self.async_show_menu(
-            step_id="init", menu_options=options,
-            description_placeholders={"diagram": await async_diagram(self.hass)})
+            step_id="init", menu_options=options)
 
     async def async_step_apple_home(
         self, user_input: dict[str, Any] | None = None
@@ -1101,7 +1092,6 @@ class LocklyOptionsFlow(OptionsFlow):
             step_id="apple_home",
             data_schema=vol.Schema({}),
             description_placeholders={
-                "picture": await async_apple_home_picture(self.hass, state),
                 "state": APPLE_HOME_WORDS[state],
             },
         )

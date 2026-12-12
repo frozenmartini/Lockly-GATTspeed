@@ -12,7 +12,9 @@ It is written by hand on `cryptography` alone, so the integration needs no
 the two header values as base64 without padding, which the firebase-messaging
 project's client hands to a decoder that refuses them, so every value here is
 padded before it is decoded. The steps follow `http_ece`'s `aesgcm` decrypt,
-and the key pair is made exactly as the firebase-messaging project makes it.
+and the key pair is made exactly as the firebase-messaging project
+(https://github.com/sdb9696/firebase-messaging) makes it, under its MIT
+License (quoted in `fcm_client.py`).
 
 Every failure raises `DecryptError`, whose message names the step that failed
 and never holds a key, a byte of the body or its text.
