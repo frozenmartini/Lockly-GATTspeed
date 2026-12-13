@@ -1,6 +1,10 @@
-# Lockly GATTspeed
+<p align="center">
+<img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/project/banner-mark.png" width="150" alt="Lockly GATTspeed">
+</p>
 
-Lockly GATTspeed is a Home Assistant integration that lets you lock and unlock your Lockly lock **directly over Bluetooth**, even when your internet is down. GATTspeed uses Lockly's servers only to sign in, get your lock's codes and people's names, and receive optional [Cloud Notifications](docs/how-it-works.md#cloud-notifications). On older-command locks, the names are the labels for PINs, fingerprints, eBadges and cards in the Lockly app.
+<h1 align="center">Lockly GATTspeed</h1>
+
+Lockly GATTspeed is a Home Assistant integration that lets you lock and unlock your Lockly lock **directly over Bluetooth**, even when your internet is down. GATTspeed uses Lockly's servers only to sign in, get your lock's codes and people's names, and receive optional Cloud Notifications. On older-command locks, the names are the labels for PINs, fingerprints, eBadges and cards in the Lockly app.
 
 Keep your Lockly app for firmware updates and Lockly's own features. If you have a hub, keep it too so you can still use the app away from home.
 
@@ -8,7 +12,7 @@ Keep your Lockly app for firmware updates and Lockly's own features. If you have
 
 ## Will it work with my lock?
 
-Look up your lock by name in the [model list](docs/supported-models.md) and check the firmware listed for your model code.
+Look up your lock by name in the [model list](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md) and check the firmware listed for your model code.
 
 - The **Visage Zeno Series** works with GATTspeed.
 - The **Secure Plus Deadbolt** works with GATTspeed, optionally with a Secure Link WiFi Hub or Secure Link with Matter Support.
@@ -30,37 +34,37 @@ The model list shows each model's status (verified, supported or unsupported).
 
 ## What you get in Home Assistant
 
-Use the [lock entity](docs/using-the-lock.md#the-lock) to lock or unlock the door and see the bolt's state. The [other entities](docs/using-the-lock.md#entities) show the battery level, whether GATTspeed is connected and which Bluetooth radio carried the last command. The **Report Log** switch records a file you can send with a problem report.
+Use the lock entity to lock or unlock the door and see the bolt's state. The other entities show the battery level, whether GATTspeed is connected and which Bluetooth radio carried the last command. The **Report Log** switch records a file you can send with a problem report.
 
-A [feed](docs/how-it-works.md#how-home-assistant-hears-changes-the-feeds) tells Home Assistant about a change it didn't make. Depending on your lock and setup, the feed can be the door sensor, the Apple Home broadcast, the Bluetooth broadcast or [Cloud Notifications](docs/how-it-works.md#cloud-notifications). If your lock supports Cloud Notifications and you've set up its Wi-Fi in the Lockly app, GATTspeed can hear changes from the **Lockly Cloud Notification Server**.
+A feed tells Home Assistant about a change it didn't make. Depending on your lock and setup, the feed can be the door sensor, the Apple Home broadcast, the Bluetooth broadcast or Cloud Notifications. If your lock supports Cloud Notifications and you've set up its Wi-Fi in the Lockly app, GATTspeed can hear changes from the **Lockly Cloud Notification Server**.
 
-Once your lock qualifies for a [Logbook](docs/using-the-lock.md#the-logbook-sensor) through one of these feeds, you can see how the door was locked or unlocked and who used it when a name is available. With a Logbook, your automations can also listen for [`lockly_gattspeed_event`](docs/automations.md#the-event-lockly_gattspeed_event) when someone locks or unlocks the door.
+Once your lock qualifies for a Logbook through one of these feeds, you can see how the door was locked or unlocked and who used it when a name is available. With a Logbook, your automations can also listen for `lockly_gattspeed_event` when someone locks or unlocks the door.
 
-In [the lock's settings](docs/settings.md#door-contact-sensor), you can choose a door contact, a separate sensor on your door, and set how long the Home Assistant auto-lock waits after the door shuts.
+In the lock's settings, you can choose a door contact, a separate sensor on your door, and set how long the Home Assistant auto-lock waits after the door shuts.
 
 ## Install and set up
 
-1. Open the **Marketplace** in Home Assistant and search for **Lockly GATTspeed** under **Browse**. Open the listing, select **Install** and restart Home Assistant. To [install by hand](docs/install-and-setup.md#install), copy `custom_components/lockly_gattspeed/` into the `custom_components/` folder in your Home Assistant configuration folder, then restart Home Assistant.
+1. Open the **Marketplace** in Home Assistant and search for **Lockly GATTspeed** under **Browse**. Open the listing, select **Install** and restart Home Assistant. To install by hand, copy `custom_components/lockly_gattspeed/` into the `custom_components/` folder in your Home Assistant configuration folder, then restart Home Assistant.
 2. Close the Lockly app on nearby phones. In **Settings → Devices & services**, select **Add** for the discovered lock, or select **Add integration → Lockly GATTspeed** and choose your lock.
-3. Sign in with the Lockly account that owns the lock. Choose your home and lock if asked. GATTspeed connects over Bluetooth, tests the codes, reads the lock's status and checks its model before adding it. The [setup guide](docs/install-and-setup.md#add-the-lock) walks you through each screen.
+3. Sign in with the Lockly account that owns the lock. Choose your home and lock if asked. GATTspeed connects over Bluetooth, tests the codes, reads the lock's status and checks its model before adding it. The setup guide walks you through each screen.
 
 ## Before you rely on it
 
-You need [Home Assistant 2026.10 or later](docs/user-guide.md#home-assistant-and-bluetooth), with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts [one Bluetooth connection at a time](docs/how-it-works.md#one-connection-at-a-time). GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
+You need Home Assistant 2026.10 or later, with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts one Bluetooth connection at a time. GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
 
-Anyone who can use your Home Assistant can unlock your door. The [security guide](docs/security-and-privacy.md#what-home-assistant-stores) explains what Home Assistant keeps. If you use a Secure Link WiFi Hub or Secure Link with Matter Support or have a lock paired to an Apple Home hub, check the [limits for your setup](docs/troubleshooting-and-limits.md#hubs-camera-locks-and-apple-home).
+Anyone who can use your Home Assistant can unlock your door. The security guide explains what Home Assistant keeps. If you use a Secure Link WiFi Hub or Secure Link with Matter Support or have a lock paired to an Apple Home hub, see *Troubleshooting and limits* in the user guide.
 
 ## User guide
 
-- [Start here](docs/user-guide.md) to check what you need.
-- [Supported models](docs/supported-models.md) lists each model's status, model codes and firmware limits.
-- [Install and set up](docs/install-and-setup.md) explains how to add or remove a lock.
-- [How it works](docs/how-it-works.md) explains how GATTspeed connects and hears about changes at the door.
-- [Using the lock](docs/using-the-lock.md) explains the lock's states, entities and messages.
-- [The lock's settings](docs/settings.md) covers the door contact, timers, Apple Home and notifications.
-- [Automations and several locks](docs/automations.md) shows how to use a lock event in an automation and how to tell your locks apart.
-- [Security and privacy](docs/security-and-privacy.md) explains how GATTspeed protects commands and what it sends to Lockly.
-- [Troubleshooting and limits](docs/troubleshooting-and-limits.md) explains notices, how to report a problem and the limits.
+- [Start here](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/user-guide.md) to check what you need.
+- [Supported models](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md) lists each model's status, model codes and firmware limits.
+- [Install and set up](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/install-and-setup.md) explains how to add or remove a lock.
+- [How it works](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/how-it-works.md) explains how GATTspeed connects and hears about changes at the door.
+- [Using the lock](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/using-the-lock.md) explains the lock's states, entities and messages.
+- [The lock's settings](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/settings.md) covers the door contact, timers, Apple Home and notifications.
+- [Automations and several locks](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/automations.md) shows how to use a lock event in an automation and how to tell your locks apart.
+- [Security and privacy](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/security-and-privacy.md) explains how GATTspeed protects commands and what it sends to Lockly.
+- [Troubleshooting and limits](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/troubleshooting-and-limits.md) explains notices, how to report a problem and the limits.
 
 ## How it was made
 
@@ -73,6 +77,6 @@ Not affiliated with or endorsed by Lockly.
 
 ## License
 
-The code and the user guide's text are under the [MIT License](LICENSE). This README, its Marketplace version and every
+The code and the user guide's text are under the [MIT License](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/LICENSE). This README, its Marketplace version and every
 image in the repository are not: they may be displayed and copied for normal use, installation, development and contribution
-to this project, but not reused as the documentation or branding of another project. See [NOTICE.md](NOTICE.md).
+to this project, but not reused as the documentation or branding of another project. See [NOTICE.md](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/NOTICE.md).

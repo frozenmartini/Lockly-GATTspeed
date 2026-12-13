@@ -4,7 +4,7 @@
     "step": {
       "bluetooth_confirm": {
         "title": "Add {name}",
-        "description": "Set up {name}? Home Assistant hears it at {rssi} dBm, through {source}. Below about -85 dBm the connection can drop while the bolt is moving; an ESPHome Bluetooth proxy placed near the lock is the usual fix. Once it hears the lock, it is tried alongside the other radios that do, and the radios that connect fastest are tried first; there is nothing to set. The next step signs in to your Lockly account to read this lock's codes, then tries them on the lock before anything is saved."
+        "description": "Set up {name}? Home Assistant hears it at {rssi} dBm, through {source}. With a weak Bluetooth signal the connection can drop while the bolt is moving; an ESPHome Bluetooth proxy placed near the lock is the usual fix. Once it hears the lock, it is tried alongside the other radios that do, and the radios that connect fastest are tried first; there is nothing to set. The next step signs in to your Lockly account to read this lock's codes, then tries them on the lock before anything is saved."
       },
       "user": {
         "title": "Add to Lockly GATTspeed",
@@ -21,7 +21,7 @@
       },
       "lock": {
         "title": "Choose a lock",
-        "description": "Locks currently in range, strongest signal first. The dBm figure is how well Home Assistant hears each one right now -- closer to zero is stronger, and below about -85 dBm the connection can drop while the bolt is moving. If yours is missing, operate it once so it advertises, then try again.",
+        "description": "Locks currently in range, strongest signal first. The dBm figure is how well Home Assistant hears each one right now -- closer to zero is stronger, and with a weak Bluetooth signal the connection can drop while the bolt is moving. If yours is missing, operate it once so it advertises, then try again.",
         "data": {
           "address": "Lock"
         }

@@ -23,7 +23,7 @@ Stand near the lock if you can, and close the Lockly app on any nearby phones. T
    - If your lock appears under *Discovered*, Home Assistant has heard it over Bluetooth. Select **Add**. The next page shows the signal strength and the radio (Bluetooth adapter or ESPHome Bluetooth proxy) that heard the lock. Confirm the page. There are no fields to fill in.
    - You can also select **Add integration → Lockly GATTspeed**. The **Choose a lock** page lists the Lockly locks in range that you haven't added yet. Each lock appears with its Bluetooth address, and the strongest signal comes first. Select your lock. If it doesn't appear, touch its keypad once so it announces itself, then try again.
 
-   A weak signal never stops setup. If the connection fails later, placing an ESPHome Bluetooth proxy near the lock is the usual fix.
+   A weak signal never stops setup, but a weak Bluetooth signal can drop the connection while the bolt is moving. If the connection fails later, placing an ESPHome Bluetooth proxy near the lock is the usual fix.
 
 2. **Sign in to Lockly.** Enter the email address and password you use in the Lockly app so GATTspeed can read the lock's codes and its names (the people on a newer-command lock, the credential labels on an older-command lock).
 

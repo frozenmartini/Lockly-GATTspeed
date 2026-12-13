@@ -122,7 +122,7 @@ If an event arrives late or leaves out the person's name, check how [Home Assist
 1. Check that you have a newer-command lock and that you've set up its own Wi-Fi in the Lockly app. Only then will you see Cloud Notifications in the lock's settings. Older-command locks never use Cloud Notifications. Their changes come through the Bluetooth broadcast.
 2. Check that **Cloud Notifications** is on in the lock's settings and that you have a saved Lockly sign-in. Without a sign-in, Cloud Notifications does nothing even when you've turned it on. Look for the "Lockly account sign-in stopped working" notice.
 3. In the Lockly app, check that *Lock Activity* and *Lock Activity of own* are on and that power saving is off. You can also use the notification settings fix described above. With all notifications off, the lock sends nothing.
-4. Use the Lockly app to check the lock's time zone, as the server check suggests.
+4. Check the lock's time zone in the Lockly app. One known cause is a time zone with daylight saving chosen in the Lockly app on an iPhone (see [Known limits](#known-limits)).
 5. Check whether another lock on your Lockly account has the same name. If it does, GATTspeed ignores Lockly's notifications for both locks and reads each lock to get the person's name.
 
 Even if no notification arrives, GATTspeed [reads the lock a little later](how-it-works.md#cloud-notifications). The state and the [Logbook](using-the-lock.md#the-logbook-sensor) will still show the change, but you'll see it later.
@@ -177,7 +177,7 @@ The Report Log hides some identifying details. You can use this table to check w
 |---|---|
 | People's names | Each word keeps its first letter. The other letters become `x`, so "Mary" becomes "Mxxx". This applies to Home Assistant users and persons, and to the names of PINs, fingerprints, eBadges and cards. |
 | Lock name | The report uses the model and a number. The name you gave the lock never appears. |
-| Home Assistant entity IDs | Each ID keeps its kind. The rest is hidden word by word. |
+| Home Assistant entity IDs | Each ID keeps only its kind, such as `lock`. The rest is hidden. |
 | Bluetooth addresses | Only the first two and last two characters remain visible. |
 | Network and email addresses | An IP address keeps its first number, and a home network name keeps its ending (`.local`, `.lan`, `.home`). In an email address, each word keeps its first letter, so `jane.doe@example.com` becomes `jxxx.dxx@exxxxxx.cxx`. |
 | Credentials | GATTspeed never writes codes, keys, passwords or tokens to the report. |
