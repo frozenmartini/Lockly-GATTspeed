@@ -210,7 +210,7 @@ With a door contact set, GATTspeed also watches for the lock's own [hardware aut
 
 GATTspeed starts a read in response to the door contact at most once every 2 seconds.
 
-The contact itself tells you only whether the door is open or closed. The read it starts gives you the lock state, and the event and Logbook entry tell you who used the lock and how, for example "Mary unlocked by PIN pad". The read also brings a phone notification if you've [turned one on](settings.md#dispatch-phone-notifications).
+The contact itself tells you only whether the door is open or closed. The read it starts gives you the lock state, and the event and Logbook entry tell you who used the lock and how, for example "Mary unlocked by PIN pad". The read also brings a phone notification to each phone in the [Paddock](settings.md#phone-notifications-the-paddock) whose rules it passes.
 
 What you see from this feed depends on whether the door moves and whether GATTspeed can read the lock.
 
@@ -261,7 +261,7 @@ If someone uses the PIN pad, a fingerprint, Face ID, an RFID card, an eBadge, Al
 - Lockly's notification usually names the person a fraction of a second after the lock status push. Dispatch can then send the event with the name.
 - If there's still no name half a second after the lock status push, GATTspeed reads the lock's history for it, connecting if needed.
 - The event waits at most 4 seconds. If there's still no name, Dispatch sends the event once, without one. If Lockly's notification arrives and names nobody, Dispatch sends the event immediately without a name.
-- If you've turned on phone notifications, Dispatch can wait until the read finishes before sending yours, up to 30 seconds.
+- If a phone in the Paddock wants notifications for that method on this lock, Dispatch can wait until the read finishes before sending them, up to 30 seconds.
 - Sometimes Lockly's notification comes first. If the lock status push hasn't arrived half a second later, GATTspeed reads the change itself from the history, but only if the notification names someone other than the admin, the state shown differs from the one in the notification and GATTspeed has no command in progress.
 
 Events for a key, the thumbturn, the touchscreen or the Lockly app never wait for a name. Events for an automatic lock also go out straight away. A plain lock or unlock sent by the Lockly app appears under the account admin's name if GATTspeed didn't send it. Other Lockly app actions send an event without a name. "The admin" in Lockly's notification means the account owner. GATTspeed matches other names against [the names synced from the Lockly app](settings.md#sync-names-from-the-lockly-app).

@@ -6,7 +6,7 @@ Your automations can listen for the Lockly GATTspeed event `lockly_gattspeed_eve
 
 You can see the event under Events in Home Assistant's Developer Tools. GATTspeed sends it on the event bus. It does not appear on Home Assistant's Activity screen.
 
-Your lock must have a [Logbook](using-the-lock.md#the-logbook-sensor) to send events. [Dispatch](using-the-lock.md#the-dispatch-switches) sends automation events and phone notifications. Its **Event** switch is on by default for each way of locking or unlocking. If you turn one off, Dispatch skips events for that way.
+Your lock must have a [Logbook](using-the-lock.md#the-logbook-sensor) to send events. Dispatch sends the automation event for every way of locking or unlocking, and the [phone notifications](settings.md#phone-notifications-the-paddock) of the phones in the Paddock.
 
 Each lock or unlock sends one event, including repeated locks or unlocks. This applies both to your commands and to changes you did not make. The lock's internal notices never send an event.
 
@@ -47,7 +47,7 @@ An event from a lock status push describes a change that GATTspeed has yet to co
 
 **Use the Logbook sensor** if you want your automation to run when GATTspeed reads the lock's own record. The sensor updates only if that record is the newest visible one, even when a lock status push has already announced the change. Its attributes are `event_id`, `lock_log`, `user`, `method` and `when`.
 
-Both triggers require a Logbook. You can turn off events for a particular way of locking or unlocking with its **Event** switch. You cannot turn off the sensor's record updates.
+Both triggers require a Logbook. The event fires for every way of locking or unlocking. You cannot turn off the event or the sensor's record updates.
 
 When you trigger on the sensor, **never trigger on its state**: the state is always `active`, so a trigger with `to: active` never runs for a new record. Use a state trigger on the sensor **without `to:`**, which runs when an attribute changes. Each new record has a different `event_id`, so the sensor's attributes always change. If GATTspeed syncs a name later, it leaves the attributes alone and your automation does not run a second time.
 
@@ -127,9 +127,9 @@ Use the entity ID of the door contact you chose in the lock's settings in place 
 
 ## Several locks
 
-You can add as many locks as you like. Each lock has its own Home Assistant entry, lock device, Logbook device and Dispatch device. GATTspeed keeps a separate connection record for each lock, and each lock has its own single Bluetooth connection.
+You can add as many locks as you like. Each lock has its own Home Assistant entry, lock device and Logbook device. GATTspeed keeps a separate connection record for each lock, and each lock has its own single Bluetooth connection.
 
-You choose the door contact, Home Assistant auto-lock, Dispatch, Apple Home, Cloud Notifications and [Report Log](using-the-lock.md#report-log) settings for each lock separately.
+You choose the door contact, Home Assistant auto-lock, Apple Home, Cloud Notifications and [Report Log](using-the-lock.md#report-log) settings for each lock separately. The phones that get notifications are the home's, in the [Paddock](settings.md#phone-notifications-the-paddock): each phone chooses which locks notify it.
 
 Home Assistant works with one Lockly home. All locks on a Lockly account share one sign-in. For Cloud Notifications, they share one connection to Lockly's MQTT server for the locks' status pushes and one registered device, but each lock has its own switch. The locks also share the radios that Home Assistant uses to reach them over Bluetooth. Each lock can use any radio that hears it.
 

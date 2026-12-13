@@ -206,7 +206,7 @@ The file hides the lock's Bluetooth address and Bluetooth name, master code, loc
 - Give the product name, the model code from the diagnostics download and the firmware version. Say [which family your lock belongs to](user-guide.md#a-supported-lock), newer-command or older-command.
 - Say whether GATTspeed reaches your lock through a built-in adapter, a USB adapter or an ESPHome Bluetooth proxy. Give its approximate distance from the door. Leave out the signal level. This guide gives no signal threshold.
 - Mention whether you also use the Lockly app, an Apple Home hub, a Secure Link WiFi Hub or Secure Link with Matter Support, or other locks in the same Home Assistant installation.
-- Describe [your lock's settings](settings.md). Say whether you've set up a door contact (the separate sensor that tells Home Assistant if the door is shut) and whether you use the Home Assistant auto-lock, which locks after a delay when the door contact reports the door shut. Say whether Apple Home and Cloud Notifications are on. Include whether you've turned on phone notifications from Dispatch, which sends the automation event and phone notification for a change.
+- Describe [your lock's settings](settings.md). Say whether you've set up a door contact (the separate sensor that tells Home Assistant if the door is shut) and whether you use the Home Assistant auto-lock, which locks after a delay when the door contact reports the door shut. Say whether Apple Home and Cloud Notifications are on. Include whether any phone in the Paddock gets phone notifications for this lock.
 - Include your versions of Home Assistant and GATTspeed.
 - Read every part of the Report Log and the diagnostics download, then attach them.
 

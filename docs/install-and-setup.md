@@ -45,7 +45,7 @@ Stand near the lock if you can, and close the Lockly app on any nearby phones. T
 
 5. **Setup is done.** You'll see the lock in Home Assistant under its name from the Lockly app. If it has no app name, you'll see its Bluetooth name or its model name. See [which entities GATTspeed creates for the lock](using-the-lock.md#entities).
 
-To add another lock later, select **Add integration** again. See [how several locks work together](automations.md#several-locks).
+To add another lock later, select **Add integration** again. Once a lock exists, it shows a menu: **A Lockly lock**, or the **Lockly GATTspeed Paddock**, the list of your home's phones for [phone notifications](settings.md#phone-notifications-the-paddock), until you have added it. See [how several locks work together](automations.md#several-locks).
 
 ## If setup stops
 

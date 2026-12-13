@@ -246,7 +246,7 @@ When you add a lock, its entities appear in Home Assistant. Home Assistant build
 | **Report Log** | You can turn on this switch to write a file to attach when you [report a problem](troubleshooting-and-limits.md#reporting-a-problem). | Always | Diagnostic |
 | **Logbook** | This sensor shows the newest record of who used the lock. It belongs to a second device. | It appears only once the lock has a Logbook, as described under "The Logbook sensor". | None |
 
-All these entities are enabled when GATTspeed creates them. You may see up to three devices on the page for your lock. They're the lock itself, "<lock name> Logbook" and "<lock name> Dispatch". The last one holds the switches described under "The Dispatch switches".
+All these entities are enabled when GATTspeed creates them. You may see up to two devices on the page for your lock. They're the lock itself and "<lock name> Logbook".
 
 These entities don't exist, on purpose:
 
@@ -328,15 +328,6 @@ If the lock loses its only feed, for example when you remove its only door conta
 You can read the Logbook entries on the Logbook device's page and on Home Assistant's Activity screen. The lock's own card doesn't show them. Restarting Home Assistant adds no Logbook line. Reloading the integration can add one "changed to active".
 
 If the lock status push has already updated the bolt position, reading the matching record usually doesn't send a second automation event. When GATTspeed reads the lock's records after that push, the newest lock or unlock record can still send an event if it changes the bolt position shown in Home Assistant.
-
-### The Dispatch switches
-
-Dispatch sends automation events and phone notifications for a change. Each lock has a **Dispatch** device called "<lock name> Dispatch". Under Configuration, you'll find two switches for each way of locking or unlocking the door.
-
-- **Event: <way>** controls whether using that method sends [the `lockly_gattspeed_event` automation event](automations.md#the-event-lockly_gattspeed_event). **Event** is on by default.
-- **Phone: <way>** controls whether using that method sends a notification to the phones you choose in the [lock's settings](settings.md#dispatch-phone-notifications). **Phone** is off by default.
-
-The switches cover PIN pad, OAC, Fingerprint, RFID card, eBadge, Face ID, Multi-Tier Verification, Twin Credential, Duress, Sub Admin, Alexa, Google, Lockly app, hand, Exit Button, touchscreen, hardware, Home Key, Home App, Z-Wave, Home Assistant, Auto lock, and other. See [the lock's settings](settings.md#dispatch-phone-notifications) for how to choose the phones and what the notification says.
 
 ### When an entity is unavailable
 

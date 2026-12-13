@@ -12,7 +12,6 @@ Go to **Settings → Devices & services → Lockly GATTspeed** and select the ge
 | [**Auto-lock**](#auto-lock-the-home-assistant-auto-lock) | You'll see this once you've chosen a [door contact](#door-contact-sensor). |
 | **Apple Home** | You'll see this only on Zeno models, which can pair with Apple Home, and only after GATTspeed has reached the lock at least once since Home Assistant started. |
 | [**Cloud Notifications**](#cloud-notifications) | You'll see this only if you've set up the lock's own Wi-Fi in the Lockly app. |
-| [**Dispatch: phone notifications**](#dispatch-phone-notifications) | This entry is always available. |
 | **Sync names from the Lockly app** | This entry is always available. |
 
 For a lock whose Wi-Fi setup GATTspeed doesn't yet know, **Cloud Notifications** appears only after you run **Sync names from the Lockly app** once.
@@ -165,22 +164,40 @@ When you turn off Cloud Notifications and save, GATTspeed stops listening for th
 
 Everything else keeps working over Bluetooth. If the lock has no door contact, no Apple Home pairing and no Bluetooth broadcast of its history, turning off Cloud Notifications leaves it without a feed. The lock then loses its automation event and its Logbook until it gets another feed. See [which entities your lock has](using-the-lock.md#entities).
 
-## Dispatch: phone notifications
+## Phone notifications: the Paddock
 
-When the lock locks or unlocks, *Dispatch* sends the automation event, `lockly_gattspeed_event`, and can notify the phones you choose through the Home Assistant app. See [the fields in the `lockly_gattspeed_event` event](automations.md#the-event-lockly_gattspeed_event).
+When a lock locks or unlocks, *Dispatch* sends the automation event, `lockly_gattspeed_event`, for every method, and can notify your household's phones through the Home Assistant app. See [the fields in the `lockly_gattspeed_event` event](automations.md#the-event-lockly_gattspeed_event).
 
-Cloud Notifications is one way GATTspeed hears about a change. Dispatch sends the event and phone notification for that change.
+The phones live in the **Lockly GATTspeed Paddock**: one list of your home's phones, shared by all your locks. Each phone has its own rules: which locks, which methods, which people, and whether to notify it only when that phone is away.
 
-You choose the phones on the **Dispatch: phone notifications** page in the lock's settings. Each way of locking or unlocking also has switches that control what Dispatch sends.
+### Adding the Paddock
 
-Open **Dispatch: phone notifications** and choose the phones you want in the **Phones** field. The hint says "Phones with the Home Assistant app. Each one is listed by the notify entity the app made for it." You can choose several phones or clear the field to choose none.
+Once you have at least one lock, go to **Settings → Devices & services → Lockly GATTspeed** and select **Add entry**. Choose **Lockly GATTspeed Paddock: your home's phones, for notifications**. There is one Paddock per home. If it already exists, you'll be told so.
 
-For each lock, you'll see a device called "*lock name* Dispatch", for example "Front Door Dispatch". It has its own card linked to the lock's device. Open the Dispatch device's **Configuration** group to find two switches for each way of locking or unlocking.
+### Adding a phone
 
-- The **Event: *way*** switch controls whether Dispatch sends the automation event for that way. Every Event switch starts on.
-- The **Phone: *way*** switch controls whether Dispatch notifies your chosen phones for that way. Every Phone switch starts off.
+On the Paddock's row, select **Add phone**. Each phone then shows as its own card on that row. The gear on a phone's card opens the same form with what you saved, without the name. To rename or delete a phone, use the three dots on its card.
 
-| Way shown on the switch | When it applies |
+| Field | What it does |
+|---|---|
+| **Name** | The phone's name, for example "Mary's iPhone". Two phones can't share a name. Only when adding a phone. |
+| **Send notifications to** | A phone with the Home Assistant app. Leave this empty and the phone gets no notification. One phone's entity can't be used by another phone on the list. |
+| **Locks** | Only the locks you tick notify this phone. With none ticked, nothing is sent. A new phone has none ticked, and a lock you add later isn't ticked either. |
+| **Notify** | "Only when this phone is away" (the default) or "Always". |
+| **This phone is home when** | An entity that tells whether this phone's owner is home: a person, a device tracker, a presence sensor, a toggle (`input_boolean`) or a switch. "Home" or "on" means home. If it can't be read, the notification is sent. You must choose one when Notify is "Only when this phone is away" and the phone has somewhere to send to. |
+| **When the door is** | Locked, Unlocked, or both. At least one must be ticked. |
+| **Only these methods** | Leave empty for every method. The methods are in the table below. |
+| **Only these people** | Leave empty for everyone. The list holds the names synced from Lockly for all your locks, and "No name" for a use that names nobody (the thumbturn, a key, an auto-lock). You can type a name that isn't on the list. |
+
+A phone gets a lock's notification when all of these hold at the moment it is sent: the lock is ticked; the direction is ticked (a jam, or a record that moved no bolt, always passes); the method list is empty or holds the method; the people list is empty or holds the name; and Notify is "Always" or the home entity isn't "home" or "on". Your changes apply from the next notification. Nothing is reloaded.
+
+If you turn off the Paddock with Home Assistant's **Disable**, no phone is notified, and nothing is removed.
+
+**Example.** Mary's iPhone has Front Door and Back Door ticked, "Only when this phone is away" with `Mary home` as its home entity, Unlocked only, PIN pad and Fingerprint, and Sam and Anna. Sam unlocks the Front Door with the PIN pad while Mary is at work: Mary's iPhone gets "Front Door: Sam unlocked by PIN pad". When the Home Assistant auto-lock locks it two minutes later, nothing is sent. Nothing is sent for the Garage Door, which isn't ticked.
+
+If you rename a person in the Lockly app, tick the new name again: the list keeps the name's text.
+
+| Method | When it applies |
 |---|---|
 | PIN pad | Someone enters a code on the keypad, or locks with a code. |
 | OAC | Someone enters an offline access code (OAC). |
@@ -206,13 +223,9 @@ For each lock, you'll see a device called "*lock name* Dispatch", for example "F
 | Auto lock | GATTspeed uses the Home Assistant auto-lock or retries a lock command after the first try failed. See [Using the lock](using-the-lock.md). |
 | other | The lock records something else, such as a jam. |
 
-\* These ways come from the Lockly app's own wording and haven't been seen on a lock yet. If you see one, please [report it](troubleshooting-and-limits.md#reporting-a-problem).
+\* These methods come from the Lockly app's own wording and haven't been seen on a lock yet. If you see one, please [report it](troubleshooting-and-limits.md#reporting-a-problem).
 
-Changes to a switch take effect straight away. GATTspeed saves your choices with the lock and keeps them across restarts.
-
-When you turn an Event switch off, Dispatch stops sending `lockly_gattspeed_event` only for that way of locking or unlocking. The lock's state and its Logbook entries stay the same.
-
-To get phone notifications, choose at least one phone in the lock's settings and turn on the Phone switch for each way you want to hear about. If you turn on a Phone switch without choosing a phone, or choose phones but leave every Phone switch off, Dispatch sends no phone notifications.
+### What the notification says, and when
 
 On your phone, the notification title is the lock's name. The text matches the Logbook entry, for example "Mary unlocked by PIN pad". When the person's name is unknown, you'll see just the action, such as "unlocked by hand".
 
@@ -228,7 +241,7 @@ If someone uses the PIN pad, a fingerprint, Face ID, an RFID card, an eBadge, Al
 
 For all other changes, Dispatch sends the event and phone notification straight away with whatever name the lock's record carries. This includes changes heard through the door sensor feed, the Apple Home broadcast or the Bluetooth broadcast, as well as commands sent from Home Assistant. The lock's state in Home Assistant never waits for a name.
 
-If a phone you've chosen is no longer in Home Assistant, Dispatch skips it. If Dispatch can't send the notification, you'll see a warning in Home Assistant's log at most once a minute. The warning reads "*lock name*: the phone notification was not sent (…)" or "*lock name*: no chosen phone can be notified". The automation event still goes out as usual.
+If a phone's **Send notifications to** entity is no longer in Home Assistant, Dispatch skips it. If Dispatch can't send the notification, you'll see a warning in Home Assistant's log at most once a minute. The warning reads "*lock name*: the phone notification was not sent (…)" or "*lock name*: no chosen phone can be notified". The automation event still goes out as usual.
 
 Dispatch sends no notifications while Home Assistant is shutting down.
 
@@ -247,7 +260,7 @@ Select **Submit** to read the names now. Do this again whenever you add, remove 
 
 Each sync replaces the whole list of names, so a name you've removed from the account drops out. Existing Logbook entries keep the name they showed at the time. If the read fails or returns nobody, your saved list stays as it was.
 
-When you sync, GATTspeed also copies the lock's name from the Lockly app to its card and its three devices in Home Assistant (the lock, its Logbook and its Dispatch device). If you renamed a card or device in Home Assistant, it keeps the name you gave it. Entity IDs never change. GATTspeed also copies the lock's name when you add the lock and when you sign in again.
+When you sync, GATTspeed also copies the lock's name from the Lockly app to its card and its two devices in Home Assistant (the lock and its Logbook). If you renamed a card or device in Home Assistant, it keeps the name you gave it. Entity IDs never change. GATTspeed also copies the lock's name when you add the lock and when you sign in again.
 
 During a sync, GATTspeed copies the lock's app name before it reads the list of people.
 
