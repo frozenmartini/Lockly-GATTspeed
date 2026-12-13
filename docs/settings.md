@@ -176,7 +176,7 @@ Once you have at least one lock, go to **Settings → Devices & services → Loc
 
 ### Adding a phone
 
-On the Paddock's row, select **Add phone**. Each phone then shows as its own card on that row. The gear on a phone's card opens the same form with what you saved, without the name. To rename or delete a phone, use the three dots on its card.
+On the Paddock's row, select **Add phone notifications**. Each phone then shows as its own card on that row. The gear on a phone's card opens the same form with what you saved, without the name. To rename or delete a phone, use the three dots on its card.
 
 | Field | What it does |
 |---|---|
