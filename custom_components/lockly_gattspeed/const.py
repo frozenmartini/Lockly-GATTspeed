@@ -126,10 +126,12 @@ drop with no other cause is the margin being too thin.
 
 IDLE_WINDOW_S: Final = 60.0
 """The idle window: how long the link is kept after work ends with no more
-work (owner's connection policy, 2026-10-12/13, § 1 *One owner, one timer*).
+work (owner's connection policy, 2026-10-12/13, § 1 *One owner, one timer*),
+on a `0x52` lock and on a lock not yet identified. An older-command (`0x22`)
+lock keeps `IDLE_WINDOW_OLDER_S` (owner, 2026-12-12).
 
-Work -- a command and its confirm, a demand or door read -- finishes, and on
-every lock the link stays up this long, timed from "work finished" (the
+Work -- a command and its confirm, a demand or door read -- finishes, and the
+link stays up this long, timed from "work finished" (the
 connection policy's amendment of 2026-11-02). New work cancels
 the window and starts a fresh one when it ends; a keepalive write never
 moves it; at expiry the link is let go. A drop ends it, and nothing
@@ -140,6 +142,10 @@ hold (`link_burst.py`). Maintenance reads (the daily status, the no-contact
 poll, the hardware auto-lock watch) neither start nor reset it. A constant,
 not an option (K DECISIONS, call 4).
 """
+
+IDLE_WINDOW_OLDER_S: Final = 30.0
+"""The idle window on an older-command (`0x22`) lock (owner, 2026-12-12,
+"22 command type will get 30s")."""
 
 KEEPALIVE_SUMMARY_EVERY: Final = 60
 """Say something once every 60 keepalives -- five minutes, not five seconds.
@@ -684,25 +690,27 @@ SIDECAR_ADVERTS: Final = 2
 `N+1` (owner, 2026-10-23: "we predict sidecar to success in connection with 2
 adverts")."""
 
-RACE_ADVERTS: Final = 3
-"""The adverts the race has: `N+2` to `N+4` with a Sidecar, `N` to `N+2`
-without (owner, 2026-10-23: "giving proxies just 3 adverts instead of 5")."""
+RACE_ADVERTS: Final = 5
+"""The adverts the race has: `N+2` to `N+6` with a Sidecar, `N` to `N+4`
+without. 3 at first (owner, 2026-10-23: "giving proxies just 3 adverts instead
+of 5"); 5 since 2026-12-12, the value tuned in testing."""
 
 QUIET_ADVERTS: Final = 1
 """The adverts nobody is asked for after the race's cut, in every house
 (owner, 2026-10-23: "One quiet beat, both houses"): the clearing beat for the
 cancels, and the beat the Sidecar hears phones on again."""
 
-LEAD_SIDECAR_S: Final = 0.35
+LEAD_SIDECAR_S: Final = 0.48
 """How long before its advert a connect request leaves for the Sidecar: the
 transit (Home Assistant to the board, 10-70 ms) plus an ESP32 initiator's
 ready-up. Provisional (owner, 2026-10-23: "Take the proposed leads"); tuned
-from `landed_beat` in the logs files (MS3-04)."""
+from `landed_beat` in the logs files (MS3-04); 0.48, 0.40 and 0.40 for the three
+leads since 2026-12-12, the values tuned in testing."""
 
-LEAD_PROXY_S: Final = 0.30
+LEAD_PROXY_S: Final = 0.40
 """The same lead for an ESPHome Bluetooth proxy (MS3-20)."""
 
-LEAD_LOCAL_S: Final = 0.10
+LEAD_LOCAL_S: Final = 0.40
 """The same lead for the host's own adapter or a USB dongle: no Wi-Fi in
 between (MS3-20)."""
 

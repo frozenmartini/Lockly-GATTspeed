@@ -105,7 +105,7 @@ An ESPHome Bluetooth proxy running a version before 2026.10 can stay busy after 
 
 ### When the Lockly app, Apple Home or a hub has the lock
 
-After a command or a read, GATTspeed [keeps its Bluetooth connection for 60 seconds](how-it-works.md#how-long-it-stays-connected), then lets go of the lock. The lock has only one connection, so expect the Lockly app to be unable to connect during that minute. The reverse also happens: while the Lockly app holds the connection (for example to register a fingerprint), GATTspeed can't hear the lock, for about 3 minutes in that case. A held connection also blocks Apple Home from connecting.
+After a command or a read, GATTspeed [keeps its Bluetooth connection for 60 seconds](how-it-works.md#how-long-it-stays-connected) (30 seconds on an older-command lock), then lets go of the lock. The lock has only one connection, so expect the Lockly app to be unable to connect during that time. The reverse also happens: while the Lockly app holds the connection (for example to register a fingerprint), GATTspeed can't hear the lock, for about 3 minutes in that case. A held connection also blocks Apple Home from connecting.
 
 A Secure Link WiFi Hub or Secure Link with Matter Support connects to the lock to carry out a command from the Lockly app. This takes about 20 seconds, during which other devices couldn't hear the lock.
 
@@ -232,7 +232,7 @@ A Lockly Bluetooth hub has its own connection to the lock. GATTspeed ignores the
 |---|---|
 | A lock paired to a Secure Link WiFi Hub or Secure Link with Matter Support (`PGH200`, `PGH220`, `PGH230`, `PGH260`) | GATTspeed connects while the hub is idle; setup, locking and unlocking work as usual. |
 | You send a command from the Lockly app through the hub while GATTspeed holds the connection. | The lock takes only one Bluetooth connection at a time. The command may fail or wait. |
-| You unlock at the door while GATTspeed holds the connection and a hub is paired. | The hub may miss the notification to your phone. The hub sends the unlock notification only after GATTspeed lets go (up to 60 seconds after its work); an unlock followed by a lock by hand during that time may never be notified. |
+| You unlock at the door while GATTspeed holds the connection and a hub is paired. | The hub may miss the notification to your phone. The hub sends the unlock notification only after GATTspeed lets go (up to 60 seconds after its work, 30 seconds on an older-command lock); an unlock followed by a lock by hand during that time may never be notified. |
 | You reset the lock to factory settings and add it to its hub again. | The hub keeps its own copy of the master code, and adding the lock again doesn't refresh it, so the hub may stop sending notifications. |
 | A lock paired to an Apple Home hub (an Apple TV or HomePod) | As the lock's settings explain, GATTspeed waits while the hub is connected. Both the [Home Assistant auto-lock](settings.md#auto-lock-the-home-assistant-auto-lock) and the Logbook can run late. Pairing the lock to Home Assistant's HomeKit Device integration avoids both delays. |
 | A lock paired to HomeKit Device | The state changes as soon as the lock announces the change. |
@@ -240,7 +240,7 @@ A Lockly Bluetooth hub has its own connection to the lock. GATTspeed ignores the
 
 ### Only one connection at a time
 
-The lock accepts one Bluetooth connection at a time. GATTspeed [connects when it has work to do](how-it-works.md#when-gattspeed-connects) and lets go 60 seconds after it finishes.
+The lock accepts one Bluetooth connection at a time. GATTspeed [connects when it has work to do](how-it-works.md#when-gattspeed-connects) and lets go 60 seconds after it finishes (30 seconds on an older-command lock).
 
 - While GATTspeed holds the connection, the lock stops broadcasting. The Lockly app on your phone may be unable to connect for up to about a minute after GATTspeed finishes its work. The reverse also happens: while the app holds the connection to register a fingerprint, GATTspeed can't hear the lock for about 3 minutes.
 - While GATTspeed holds the connection, Apple Home's own connections are also blocked.

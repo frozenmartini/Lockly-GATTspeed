@@ -24,13 +24,13 @@ If your lock drops the connection, for example because it goes out of range, GAT
 
 ### How long it stays connected
 
-After a command, or a read marked *Yes* in the table below, GATTspeed keeps the connection for **60 seconds**. If more work comes in during that minute, GATTspeed uses the same connection. The minute starts again when that work ends, with the exceptions listed below. If nothing else needs the lock, GATTspeed lets go. The 60 seconds are fixed.
+After a command, or a read marked *Yes* in the table below, GATTspeed keeps the connection for **60 seconds**, or **30 seconds** on an older-command lock. If more work comes in during that time, GATTspeed uses the same connection. The minute starts again when that work ends, with the exceptions listed below. If nothing else needs the lock, GATTspeed lets go. Both times are fixed. Below, "the minute" means either.
 
 While connected, GATTspeed sends a small keep-alive message every 8 seconds. The lock would otherwise drop a connection that stays quiet for about 10 seconds. These messages don't restart the minute.
 
-Some reads also keep the connection open for a minute. For routine reads, GATTspeed lets go as soon as it finishes. If the minute is already running, a routine read leaves it running until its original end.
+Some reads also keep the connection open for the minute. For routine reads, GATTspeed lets go as soon as it finishes. If the minute is already running, a routine read leaves it running until its original end.
 
-| What GATTspeed does | Does it keep the connection for 60 seconds afterwards? |
+| What GATTspeed does | Does it keep the connection afterwards? |
 |---|---|
 | It sends a lock or unlock command and confirms the result. | Yes |
 | It makes a Home Assistant auto-lock attempt or any [later attempt to lock](using-the-lock.md#when-a-lock-does-not-succeed). | Yes |
@@ -162,7 +162,7 @@ GATTspeed can use the broadcast on any lock that sends a readable record. If the
 **Lockly Secure Link hubs.** If you have a Secure Plus, Model 7S, Model 6S or Access Touch Pro, you can use a Lockly Secure Link WiFi Hub or Secure Link with Matter Support to reach it over Wi-Fi from the Lockly app. GATTspeed communicates directly with the lock and never uses the hub or its notifications. Keep your Lockly app: firmware updates and Lockly's own features come through it. If you have a hub, keep it too: the Lockly app uses it to reach the lock when you are away from home.
 
 - When you send a command through the hub from the Lockly app, the hub takes the lock's Bluetooth connection. GATTspeed can't connect or hear the lock's broadcast during that time. The hub holds the connection for about 20 seconds per command. If you send a command from Home Assistant then, GATTspeed keeps trying within the command's 60 seconds.
-- While GATTspeed is connected, the hub has to wait, so its phone notification for an unlock comes only after GATTspeed lets go. If the lock is unlocked and then locked by hand in that time, the hub may never send a notification. GATTspeed keeps the lock for at most about a minute after its work.
+- While GATTspeed is connected, the hub has to wait, so its phone notification for an unlock comes only after GATTspeed lets go. If the lock is unlocked and then locked by hand in that time, the hub may never send a notification. GATTspeed keeps the lock for at most 60 seconds after its work, 30 seconds on an older-command lock.
 - A lock paired to a Secure Link WiFi Hub or Secure Link with Matter Support works with GATTspeed for setup, lock and unlock.
 
 The Vision Zeno and Vision Elite have their own camera hub, which doesn't use the lock's Bluetooth connection.

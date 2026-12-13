@@ -20,9 +20,9 @@ predicts (`lock_heartbeat.Heartbeat.predict`), and has three tiers
   signal of the lock over the last `RACE_SIGNAL_BEATS` beats clears
   `RACE_FLOOR_DBM` (`radio_signals.py`); ranked by the connect record's score
   (`radio_record.py`, fastest first), a radio with no score after those, by
-  beats heard (MS3-08). They have `N+2` to `N+4`; everything still trying is
-  cut just before `N+5` (`race_cut`, not charged; an older ESPHome proxy is
-  left to run out and is `busy` next round).
+  beats heard (MS3-08). They have `N+2` to `N+6` (`RACE_ADVERTS`); everything
+  still trying is cut just before `N+7` (`race_cut`, not charged; an older
+  ESPHome proxy is left to run out and is `busy` next round).
 * **The fill tier.** Fewer than three qualified: the empty places are filled
   on the second race advert (`N+3`) from the radios below the floor, by beats
   heard then median (MS3-09); with nothing qualifying and no Sidecar the

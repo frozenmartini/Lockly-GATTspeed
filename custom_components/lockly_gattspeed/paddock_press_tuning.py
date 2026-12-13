@@ -39,12 +39,13 @@ KEYS: tuple[tuple[str, float | int, float | int, float | int, float | int, str],
     # The Auto Unlock press with a learned door best (Step AP, AP-30): the
     # median of the window's Max RSSI values (`press_window_s`; the last three
     # until Step RS) at or above the phone's learned best at this board less
-    # this much, still rising. The owner chose 15 (assessment 2026-11-01 § 2).
-    ("press_best_db", 15.0, *_DB),        # line under the best (AP-30)
+    # this much, still rising. The owner chose 15 (assessment 2026-11-01 § 2);
+    # 20 since 2026-12-12, the value tuned in testing.
+    ("press_best_db", 20.0, *_DB),        # line under the best (AP-30)
     # Both presses arm again once no radio -- the door Sidecars and Home
     # Assistant's alike -- has heard a stepping-in phone for this long (Step
-    # AP, AP-32).
-    ("rearm_silence_s", 30.0, *_S),       # arms again (AP-32)
+    # AP, AP-32). 10 s since 2026-12-12, tuned in testing.
+    ("rearm_silence_s", 10.0, *_S),       # arms again (AP-32)
     # Up to DOOR_BEST_KEEP only: more arrivals than are kept never happen, so a
     # higher minimum would never use the learned best (review Rv #6).
     ("door_best_min", DOOR_BEST_MIN, 1, DOOR_BEST_KEEP, 1, COUNT),  # (AP-12)
@@ -55,8 +56,9 @@ KEYS: tuple[tuple[str, float | int, float | int, float | int, float | int, str],
     # this much (Step LO, LO-50, owner 2026-11-08: "start only when learn door
     # best -25dB"). A Max RSSI under the line opens gate v1; three seconds
     # above it after the board's blank open gate v2 (RB-12, RB-13). No best
-    # learned there: no connect press (RB-11).
-    ("connect_best_db", 25.0, *_DB),      # its line under the best (LO-50)
+    # learned there: no connect press (RB-11). 20 since 2026-12-12, tuned in
+    # testing.
+    ("connect_best_db", 20.0, *_DB),      # its line under the best (LO-50)
     # Step RS (RS-81): the numbers the new press rules add (the loudest-radio
     # margin went with its hold, owner 2026-11-09).
     #
@@ -79,8 +81,8 @@ KEYS: tuple[tuple[str, float | int, float | int, float | int, float | int, str],
     # first hearing of it after this long unheard by it (RC-32); for a home
     # phone at the door's close, when the phone was at the door (RC-33). A
     # hearing after this long unheard stops the line. 0 turns the line off:
-    # nothing judged (RC-36).
-    ("slow_silence_s", 15.0, *_S),        # unheard this long: the line starts again (RC-32)
+    # nothing judged (RC-36). Off since 2026-12-12, as tuned in testing.
+    ("slow_silence_s", 0.0, *_S),        # unheard this long: the line starts again (RC-32)
 )
 """Every adjustable number, as the AP-36 table: dB keys 0-40 step 0.5,
 seconds 0-120 step 0.5 -- except the one count, `door_best_min`, 1 up to

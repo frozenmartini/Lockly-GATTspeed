@@ -16,14 +16,14 @@ time, 0.55 s beats):
   `N`; it has adverts `N` and `N+1` and is cut `BEAT_CUT_MARGIN_S` before
   `N+2` (MS3-02, MS3-11, MS3-12);
 - the race's requests leave their own kind's lead before `N+2`; adverts `N+2`
-  to `N+4`, cut just before `N+5` (MS3-02);
+  to `N+6` (`race_adverts`, 5), cut just before `N+7` (MS3-02);
 - a fill (fewer than three qualified, MS3-09) leaves its lead before `N+3`
   and is cut with the race;
-- `N+5` is the quiet advert (MS3-38): nobody is asked for it; the next round
-  targets `N+6`.
+- `N+7` is the quiet advert (MS3-38): nobody is asked for it; the next round
+  targets `N+8`.
 
-Without a Sidecar the race starts on `N`, is cut before `N+3`, `N+3` is
-quiet and the next race targets `N+4` (MS3-03).
+Without a Sidecar the race starts on `N`, is cut before `N+5`, `N+5` is
+quiet and the next race targets `N+6` (MS3-03).
 
 A race request whose lead is longer than a beat less the margin would leave
 before the Sidecar's last advert has passed (by the margin); its target
@@ -68,16 +68,17 @@ class RaceConsts:
     builds this from `const.py` (the names in brackets) so a test can patch
     them there."""
 
-    lead_sidecar_s: float = 0.35
+    lead_sidecar_s: float = 0.48
     """[`LEAD_SIDECAR_S`] MS3-20, owner 2026-10-23: "Take the proposed leads"."""
-    lead_proxy_s: float = 0.30
+    lead_proxy_s: float = 0.40
     """[`LEAD_PROXY_S`] MS3-20."""
-    lead_local_s: float = 0.10
+    lead_local_s: float = 0.40
     """[`LEAD_LOCAL_S`] MS3-20 (`hci0`, no Wi-Fi in between)."""
     sidecar_adverts: int = 2
     """[`SIDECAR_ADVERTS`] MS3-02: the Sidecar has `N` and `N+1`."""
-    race_adverts: int = 3
-    """[`RACE_ADVERTS`] MS3-02: "giving proxies just 3 adverts instead of 5"."""
+    race_adverts: int = 5
+    """[`RACE_ADVERTS`] MS3-02: 3 at first ("giving proxies just 3 adverts
+    instead of 5"); 5 since 2026-12-12, the value tuned in testing."""
     quiet_adverts: int = 1
     """[`QUIET_ADVERTS`] MS3-38, owner: "One quiet beat, both houses"."""
     beat_cut_margin_s: float = 0.10

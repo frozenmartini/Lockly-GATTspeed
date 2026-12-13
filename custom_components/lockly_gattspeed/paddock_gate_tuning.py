@@ -36,7 +36,7 @@ GATE_KEYS: tuple[tuple[str, float, float, float, float, str], ...] = (
     # written. In brackets, the field each one is in the settings records.
     ("inscore_latch_db", 7.0, *_DB),       # the +-1's dB (`latch_db`)
     ("inscore_window_s", 3.0, *_WINDOW),   # W of the vote (RS-I; `window_s`)
-    ("inscore_hold_s", 2.0, *_HOLD),       # the +1's hold (`hold_s`)
+    ("inscore_hold_s", 3.0, *_HOLD),       # the +1's hold (`hold_s`); 3 since 2026-12-12
     ("inscore_near_db", 15.0, *_DB),       # the near test (`near_db`)
     ("inscore_passed_db", 7.0, *_DB),      # passed on the approach (`passed_db`)
     ("inscore_beyond_db", 7.0, *_DB),      # beyond the approach (`beyond_db`)

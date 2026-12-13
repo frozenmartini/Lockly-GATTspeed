@@ -10,7 +10,7 @@ between and afterwards:
 ```text
 work starts  -> the idle window (if any) is cancelled; the link is acquired or
                 reused by the work itself (a cold connect, or the one that is up)
-work ends    -> the finish rule: start the idle window (`IDLE_WINDOW_S`),
+work ends    -> the finish rule: start the idle window (60 s, 30 s on a 0x22 lock),
                 on every lock -- Apple Home in use or not (owner, 2026-11-02:
                 "There's no longer be any rule about Apple home disconnect
                 after command. Default with keep alive.")
@@ -90,6 +90,7 @@ from homeassistant.core import callback
 from datetime import datetime, timezone
 
 from .const import (
+    IDLE_WINDOW_OLDER_S,
     IDLE_WINDOW_S,
     KEEPALIVE_INTERVAL_S,
     KEEPALIVE_SUMMARY_EVERY,
@@ -162,7 +163,7 @@ class ManagerMixin:
         record."""
         self._idle_window_override: float | None = None
         """The idle window's length set by the development overlay
-        (`link_manager.set_idle_window_s`); None is `IDLE_WINDOW_S`."""
+        (`link_manager.set_idle_window_s`); None is `idle_window_default_s`."""
         self._release_by: str | None = None
         """A release asked for by work that ended while other work ran
         (`_end_work(by=)`): the `by` of the finish that lets the link go."""
@@ -354,12 +355,23 @@ class ManagerMixin:
     # ── The idle window ───────────────────────────────────────────────────
 
     @property
+    def idle_window_default_s(self) -> float:
+        """The idle window every install runs, by the lock's motor command
+        (owner, 2026-12-12): `IDLE_WINDOW_OLDER_S` (30 s) on an
+        older-command (`0x22`) lock, `IDLE_WINDOW_S` (60 s) on a `0x52` lock
+        and while the model is not yet known (no status read has answered)."""
+        caps = self.caps
+        if caps is not None and not caps.supports_82_cmd:
+            return IDLE_WINDOW_OLDER_S
+        return IDLE_WINDOW_S
+
+    @property
     def idle_window_s(self) -> float:
-        """How long the idle window runs: `IDLE_WINDOW_S` (60 s), unless the
+        """How long the idle window runs: `idle_window_default_s`, unless the
         development overlay set another length for this install
         (`set_idle_window_s`). Every `link_window started` record carries it."""
         override = self._idle_window_override
-        return IDLE_WINDOW_S if override is None else override
+        return self.idle_window_default_s if override is None else override
 
     @callback
     def set_idle_window_s(self, seconds: float | None, by: str = "dev") -> None:
@@ -368,7 +380,7 @@ class ManagerMixin:
         users"): the overlay's *Idle window* number sets the window's length
         (owner, 2026-10-26, `plans/race-length-and-devices-20261026.md`
         Part 2; it was the install marker's `idle_window_s:` line). None goes
-        back to `IDLE_WINDOW_S`. A change is written (`idle_window_changed`).
+        back to `idle_window_default_s`. A change is written (`idle_window_changed`).
         Nothing in the published integration calls it; it takes effect from
         the next window, never re-times a running one."""
         old = self.idle_window_s
