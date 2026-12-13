@@ -79,7 +79,7 @@ automation:
 
 Set `lock_name` to the lock's name exactly as it appears. This lets you choose [one lock among several](#automations-for-one-lock-among-several). The condition checks the plain text of `message`, so check a real event in Developer Tools first.
 
-If someone uses a thumbturn or key on a door with no Sidecar, or if the name arrives too late, `user` is empty and the notification says "Someone".
+If someone uses a thumbturn or key, or if the name arrives too late, `user` is empty and the notification says "Someone".
 
 You can also use the Logbook sensor to announce who came home. This example sends the Logbook sentence to your phone.
 
