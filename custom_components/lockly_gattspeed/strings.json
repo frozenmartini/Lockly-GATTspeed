@@ -160,25 +160,6 @@
         }
       }
     },
-    "selector": {
-      "autolock_delay": {
-        "options": {
-          "off": "Disabled",
-          "0": "As soon as the door closes",
-          "5": "5 seconds after the door closes",
-          "10": "10 seconds after the door closes",
-          "15": "15 seconds after the door closes",
-          "20": "20 seconds after the door closes",
-          "30": "30 seconds after the door closes",
-          "45": "45 seconds after the door closes",
-          "60": "1 minute after the door closes",
-          "90": "1 minute 30 seconds after the door closes",
-          "120": "2 minutes after the door closes",
-          "180": "3 minutes after the door closes",
-          "300": "5 minutes after the door closes"
-        }
-      }
-    },
     "error": {
       "cloud_auth": "Lockly did not accept that email address and password.",
       "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
@@ -390,7 +371,6 @@
     },
     "push_switches_off": {
       "title": "{name}: Lockly notification settings need a change",
-      "description": "Home Assistant hears this lock's changes through the notifications the lock sends to your Lockly account. These settings on the lock stop or delay them: {settings}. Changes that would have come this way are read from the lock instead, a little later.",
       "fix_flow": {
         "step": {
           "init": {
@@ -415,7 +395,6 @@
     },
     "fcm_missing": {
       "title": "{lock}: no notifications from the Lockly Cloud Notification Server",
-      "description": "{lock}'s last 3 changes came over Wi-Fi without a notification from the Lockly Cloud Notification Server. Locking, unlocking and the lock's state are not affected; only the person's name on an event or a phone notification can be missing or late.",
       "fix_flow": {
         "step": {
           "confirm": {
@@ -445,7 +424,15 @@
   },
   "config_subentries": {
     "phone": {
-      "entry_type": "Phone"
+      "entry_type": "Phone",
+      "initiate_flow": {
+        "user": "Add phone"
+      },
+      "step": {
+        "user": {
+          "title": "Add a phone"
+        }
+      }
     },
     "sidecar_phone": {
       "entry_type": "Phone",
@@ -697,6 +684,23 @@
       "options": {
         "unlocked": "Unlocked",
         "locked": "Locked"
+      }
+    },
+    "autolock_delay": {
+      "options": {
+        "off": "Disabled",
+        "0": "As soon as the door closes",
+        "5": "5 seconds after the door closes",
+        "10": "10 seconds after the door closes",
+        "15": "15 seconds after the door closes",
+        "20": "20 seconds after the door closes",
+        "30": "30 seconds after the door closes",
+        "45": "45 seconds after the door closes",
+        "60": "1 minute after the door closes",
+        "90": "1 minute 30 seconds after the door closes",
+        "120": "2 minutes after the door closes",
+        "180": "3 minutes after the door closes",
+        "300": "5 minutes after the door closes"
       }
     }
   }
