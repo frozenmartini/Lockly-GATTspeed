@@ -267,7 +267,7 @@ PUSH = frozenset({
     "push_action", "push_for_older_command", "push_heard_saved",
     "fcm_hub", "fcm_register", "fcm_connected", "fcm_disconnect", "fcm_login_refused",
     "fcm_client_end", "fcm_alive", "fcm_push", "fcm_dropped", "fcm_unparsed",
-    "fcm_paired", "fcm_name_wait", "dispatch", "dispatch_heard", "dispatch_box",
+    "fcm_paired", "fcm_name_wait", "dispatch", "dispatch_heard", "dispatch_device_retired",
     "fcm_missing", "fcm_channel_check",
 })
 """The Wi-Fi push (public since Step W2, 2026-10): the listener's session
@@ -298,11 +298,13 @@ count); the lock's Dispatch
 automation event or the phone notification waited for the person's name, and
 how the wait ended),
 `dispatch` (one going out: the method, whether the event fired, whether a
-phone was notified, whether it was handed to the automation types, counts
-only), `dispatch_heard` (how a thumbturn, key, Home Key or lock-button use's
-wait for the name heard at the door ended: a result slug and its time, never
-the name; 2026-12-10) and `dispatch_box` (a box set). No name, text or
-entity id is in any of them."""
+phone was notified and how many phones were held back by which rule, whether
+it was handed to the automation types, counts only), `dispatch_heard` (how a
+thumbturn, key, Home Key or lock-button use's wait for the name heard at the
+door ended: a result slug and its time, never the name; 2026-12-10). The
+lock's setup writes `dispatch_device_retired` (what was left of the Dispatch device removed:
+counts, or an error class name). No name, text or entity id is in any of
+them."""
 
 HOUSE_JOURNALS = frozenset({"paddock", "sidecar", "phonefeed"})
 """Journals of the house or a board, with no lock's address: every lock's

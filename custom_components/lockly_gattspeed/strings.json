@@ -8,16 +8,16 @@
       },
       "user": {
         "title": "Add to Lockly GATTspeed",
-        "description": "Add another Lockly lock, set up this home's Lockly GATTspeed Paddock, or give a GATTspeed Sidecar its own card. The Paddock and the Sidecar are optional.",
+        "description": "Add another lock, or the Paddock: the list of your home's phones.",
         "menu_options": {
           "lock": "A Lockly lock",
-          "paddock": "Lockly GATTspeed Paddock (optional) -- which of your phones are home",
+          "paddock": "Lockly GATTspeed Paddock: your home's phones, for notifications",
           "sidecar": "GATTspeed Sidecar (optional) -- its own card: a reboot, the lock it serves if any, and its door"
         }
       },
       "paddock": {
         "title": "Lockly GATTspeed Paddock",
-        "description": "The Paddock keeps track of which of your household's phones are home. It listens for them through the Bluetooth radios Home Assistant already has. iPhones change their Bluetooth address every few minutes, so each phone is recognised by its Identity Resolving Key (IRK), which never changes.\n\nThere is one Paddock per home. After this, add each phone with **Add phone** on a GATTspeed Sidecar's row, on the integration's page."
+        "description": "The Paddock is the list of your household's phones. A phone on the list can get a notification when a door is locked or unlocked. There is one Paddock per home. After this, add each phone with **Add phone** on the Paddock's row."
       },
       "lock": {
         "title": "Choose a lock",
@@ -75,7 +75,7 @@
       "reauth_successful": "The lock's codes were updated.",
       "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy that can make connections, and this integration talks to the lock directly over Bluetooth. Add either a built-in or USB adapter -- in a container or Docker install it has to be passed through to Home Assistant -- or an ESPHome Bluetooth proxy placed near the lock.",
-      "paddock_exists": "This home already has a Lockly GATTspeed Paddock. Add phones to it with **Add phone** on a GATTspeed Sidecar's row, on the integration's page.",
+      "paddock_exists": "This home already has a Lockly GATTspeed Paddock. Add phones with **Add phone** on its row.",
       "already_in_progress": "The Lockly GATTspeed Paddock is already being set up.",
       "no_sidecars": "No GATTspeed Sidecar without a card was found. Flash the GATTspeed Sidecar firmware onto an ESP32 and add it to Home Assistant's ESPHome integration first.",
       "not_enabled": "This feature is not available in this installation."
@@ -88,7 +88,6 @@
         "menu_options": {
           "door_contact": "Door contact sensor",
           "autolock": "Auto-lock",
-          "dispatch": "Dispatch: phone notifications",
           "names": "Sync names from the Lockly app",
           "apple_home": "Apple Home",
           "push": "Cloud Notifications"
@@ -112,16 +111,6 @@
         },
         "data_description": {
           "autolock_delay": "How long after the door closes to lock it."
-        }
-      },
-      "dispatch": {
-        "title": "Dispatch",
-        "description": "Dispatch is what goes out when this lock is locked or unlocked: the automation event, and a notification on the phones chosen here, such as \"Front Door: Mary unlocked by PIN pad\". The notification may come a few seconds after the automation event, because it can wait for the person's name. Which ways of locking and unlocking notify a phone is chosen with the Phone switches on this lock's Dispatch device; each starts off, so no phone is notified until one is turned on. Leave empty to choose no phone.",
-        "data": {
-          "notify_phones": "Phones"
-        },
-        "data_description": {
-          "notify_phones": "Phones with the Home Assistant app. Each one is listed by the notify entity the app made for it."
         }
       },
       "names": {
@@ -430,8 +419,53 @@
       },
       "step": {
         "user": {
-          "title": "Add a phone"
+          "title": "Add a phone",
+          "description": "A phone on this list can get a notification when a door is locked or unlocked.",
+          "data": {
+            "name": "Name",
+            "to": "Send notifications to",
+            "locks": "Locks",
+            "when": "Notify",
+            "home": "This phone is home when",
+            "actions": "When the door is",
+            "methods": "Only these methods",
+            "people": "Only these people"
+          },
+          "data_description": {
+            "name": "For example \"Mary's iPhone\".",
+            "to": "A phone with the Home Assistant app. Leave this empty and the phone gets no notification.",
+            "locks": "Only the locks you tick notify this phone. With none ticked, nothing is sent.",
+            "home": "An entity that tells whether this phone's owner is home: a person, a device tracker, a presence sensor, a toggle or a switch. \"Home\" or \"on\" means home. If it can't be read, the notification is sent.",
+            "methods": "Leave empty for every method.",
+            "people": "Leave empty for everyone. You can type a name that isn't on the list."
+          }
+        },
+        "reconfigure": {
+          "title": "Notifications for this phone",
+          "data": {
+            "to": "Send notifications to",
+            "locks": "Locks",
+            "when": "Notify",
+            "home": "This phone is home when",
+            "actions": "When the door is",
+            "methods": "Only these methods",
+            "people": "Only these people"
+          },
+          "data_description": {
+            "to": "A phone with the Home Assistant app. Leave this empty and the phone gets no notification.",
+            "locks": "Only the locks you tick notify this phone. With none ticked, nothing is sent.",
+            "home": "An entity that tells whether this phone's owner is home: a person, a device tracker, a presence sensor, a toggle or a switch. \"Home\" or \"on\" means home. If it can't be read, the notification is sent.",
+            "methods": "Leave empty for every method.",
+            "people": "Leave empty for everyone. You can type a name that isn't on the list."
+          }
         }
+      },
+      "error": {
+        "name_required": "Enter a name for the phone.",
+        "name_taken": "Another phone in the Paddock already has this name.",
+        "home_needed": "Choose what tells that this phone is home, or set Notify to \"Always\".",
+        "phone_taken": "Another phone in the Paddock already gets its notifications here.",
+        "direction_needed": "Tick Locked, Unlocked or both."
       }
     },
     "sidecar_phone": {
@@ -449,12 +483,14 @@
           }
         },
         "apple": {
-          "title": "Name this phone",
+          "title": "Add an Apple device",
           "description": "Its home/away entity is named after it, followed by \"Paddock\": \"Alex iPhone\" becomes device_tracker.alex_iphone_paddock.\n\nNext, the Sidecar lets one phone pair with it for {minutes} minutes; the phone hands over its key, the Sidecar keeps nothing, and the phone goes into the Lockly GATTspeed Paddock. If this phone has paired with a Sidecar before, first open Settings → Bluetooth on it, tap the old entry and choose Forget This Device.",
           "data": {
+            "which": "Which phone is this?",
             "name": "Name"
           },
           "data_description": {
+            "which": "Pick the phone if it is already in the Paddock. \"A new phone\" adds one.",
             "name": "For example \"Alex iPhone\"."
           }
         },
@@ -462,12 +498,14 @@
           "title": "Add an Android phone",
           "description": "Android changes the phone's Bluetooth address, so the phone is recognised by a beacon the Home Assistant Companion app sends instead. In the Companion app's sensors, turn on the BLE Transmitter and copy its UUID here. Keep it private: anyone who has it can follow that phone. Its entity is named after the phone, followed by \"Paddock\".",
           "data": {
+            "which": "Which phone is this?",
             "name": "Name",
             "beacon": "Beacon UUID",
             "beacon_major": "Major (optional)",
             "beacon_minor": "Minor (optional)"
           },
           "data_description": {
+            "which": "Pick the phone if it is already in the Paddock. \"A new phone\" adds one.",
             "name": "For example \"Sam Pixel\".",
             "beacon": "The UUID the BLE Transmitter shows, with or without dashes.",
             "beacon_major": "Only if two phones share a UUID. Leave empty to match any.",
@@ -491,7 +529,8 @@
         "irk_mismatch": "The key the phone handed over didn't match the phone that paired, so it wasn't kept. Try again.",
         "already_in_paddock": "This phone is already in the Paddock, as {name}.",
         "not_enabled": "This feature is not available in this installation.",
-        "android_phone_added": "{name} is in the Lockly GATTspeed Paddock. Keep the BLE Transmitter turned on in the Companion app, so the phone can be heard."
+        "android_phone_added": "{name} is in the Lockly GATTspeed Paddock. Keep the BLE Transmitter turned on in the Companion app, so the phone can be heard.",
+        "phone_changed": "That phone was changed or removed in the Paddock during pairing, so nothing was saved. Start again."
       },
       "error": {
         "name_required": "Enter a name for the phone.",
@@ -701,6 +740,12 @@
         "120": "2 minutes after the door closes",
         "180": "3 minutes after the door closes",
         "300": "5 minutes after the door closes"
+      }
+    },
+    "notify_when": {
+      "options": {
+        "away": "Only when this phone is away",
+        "always": "Always"
       }
     }
   }

@@ -33,6 +33,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import selector
 
 from .paddock import (
     CONF_BEACON,
@@ -50,6 +51,7 @@ from .paddock import (
     paddock_entry,
     parse_beacon_uuid,
     phones,
+    tracked,
 )
 from .sidecar import Sidecar, SidecarError, find_sidecars
 from .sidecar_card import (
@@ -118,6 +120,10 @@ SUBENTRY_SIDECAR_PHONE = "sidecar_phone"
 """*Add phone* on a Sidecar's row. It files the phone into the Paddock, so it
 never creates a sub-entry of this type: the flow ends by saying where the
 phone went."""
+WHICH = "which"
+"""The "which phone is this?" field of a Sidecar's *Add phone*."""
+WHICH_NEW = "new"
+"""Its first choice: a new phone."""
 
 ENROLL_FAILED_REASONS = {
     "no_irk": "no_irk",
@@ -163,10 +169,19 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
 
     Either way the phone is filed in the Paddock. Removing a phone is Home
     Assistant's own **Delete** on its row; a phone's key or beacon cannot be
-    changed: delete the phone and add it again."""
+    changed: delete the phone and add it again.
+
+    **Which phone is this?** (owner, 2026-12-12): when the Paddock already
+    lists phones with no key (added with *Add phone* on its row, for their
+    notifications), the naming page asks first whether this is one of them.
+    The key or beacon is then saved onto that phone, keeping its name and its
+    notification rules, and no phone is added. "A new phone" is today's."""
 
     def __init__(self) -> None:
         self._name = ""
+        self._picked: str | None = None
+        """The key-less phone picked at "which phone is this?", by its
+        sub-entry id; None for a new phone."""
         self._advertised = ""
         self._task: asyncio.Task | None = None
         self._result: dict[str, Any] = {}
@@ -177,6 +192,36 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
 
     def _paddock(self) -> Any:
         return paddock_entry(self.hass)
+
+    @staticmethod
+    def _keyless(paddock: Any) -> list[Any]:
+        """The Paddock's phones with no key: the ones "which phone is this?"
+        offers."""
+        return [p for p in phones(paddock) if not tracked(p)]
+
+    @staticmethod
+    def _which_field(keyless: list[Any], shown: dict[str, Any]) -> dict[Any, Any]:
+        """The "which phone is this?" field, first on the form; none with no
+        key-less phone."""
+        if not keyless:
+            return {}
+        return {vol.Required(WHICH, default=shown.get(WHICH, WHICH_NEW)): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[selector.SelectOptionDict(value=WHICH_NEW, label="A new phone"),
+                         *(selector.SelectOptionDict(value=p.subentry_id, label=p.title)
+                           for p in keyless)],
+                mode=selector.SelectSelectorMode.LIST))}
+
+    def _picked_phone(self, paddock: Any) -> Any:
+        """The phone picked, read again from the Paddock: None when it is gone
+        or has a key by now."""
+        sub = (getattr(paddock, "subentries", None) or {}).get(self._picked)
+        return None if sub is None or tracked(sub) else sub
+
+    def _picked_changed(self) -> SubentryFlowResult:
+        if (card := self._card()) is not None:
+            card.logs("sidecar_phone_refused", reason="picked_changed")
+        return self.async_abort(reason="phone_changed")
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -204,9 +249,18 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
         if not card.can("lockly_enroll_start"):
             return self.async_abort(reason="needs_reflash")
         errors: dict[str, str] = {}
+        keyless = self._keyless(paddock_entry)
         if user_input is not None:
-            name = user_input[CONF_NAME].strip()
-            error = name_error(name, [p.title for p in phones(paddock_entry)])
+            picked = user_input.get(WHICH, WHICH_NEW)
+            if picked != WHICH_NEW:
+                self._picked = picked
+                if (sub := self._picked_phone(paddock_entry)) is None:
+                    return self._picked_changed()
+                name, error = sub.title, None
+            else:
+                self._picked = None
+                name = str(user_input.get(CONF_NAME) or "").strip()
+                error = name_error(name, [p.title for p in phones(paddock_entry)])
             if error is None:
                 try:
                     self._advertised = await card.async_enroll_start()
@@ -217,10 +271,13 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
                 self._name = name
                 return await self.async_step_pairing()
             errors[CONF_NAME] = error
+        shown = user_input or {}
+        name_key = vol.Optional if keyless else vol.Required
         return self.async_show_form(
             step_id="apple",
-            data_schema=vol.Schema({vol.Required(
-                CONF_NAME, default=(user_input or {}).get(CONF_NAME, "")): str}),
+            data_schema=vol.Schema({
+                **self._which_field(keyless, shown),
+                name_key(CONF_NAME, default=shown.get(CONF_NAME, "")): str}),
             errors=errors,
             description_placeholders={"minutes": str(ENROLL_WINDOW_S // 60)},
         )
@@ -236,14 +293,24 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
         if paddock_entry is None:
             return self.async_abort(reason="no_paddock")
         errors: dict[str, str] = {}
+        keyless = self._keyless(paddock_entry)
         if user_input is not None:
             others = phones(paddock_entry)
-            name = user_input[CONF_NAME].strip()
+            picked = user_input.get(WHICH, WHICH_NEW)
+            sub = None
+            if picked != WHICH_NEW:
+                self._picked = picked
+                if (sub := self._picked_phone(paddock_entry)) is None:
+                    return self._picked_changed()
+                name = sub.title
+            else:
+                self._picked = None
+                name = str(user_input.get(CONF_NAME) or "").strip()
+                if (error := name_error(name, [p.title for p in others])) is not None:
+                    errors[CONF_NAME] = error
             uuid_ = parse_beacon_uuid(user_input[CONF_BEACON])
             major = user_input.get(CONF_BEACON_MAJOR)
             minor = user_input.get(CONF_BEACON_MINOR)
-            if (error := name_error(name, [p.title for p in others])) is not None:
-                errors[CONF_NAME] = error
             if uuid_ is None:
                 errors[CONF_BEACON] = "beacon_not_valid"
             elif _beacon_taken(others, uuid_, major, minor):
@@ -251,11 +318,19 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
             if not errors:
                 if (refused := _refusal(self)) is not None:
                     return refused
-                data: dict[str, Any] = {CONF_BEACON: uuid_.hex(),
-                                        CONF_PHONE_ID: uuid.uuid4().hex}
+                beacon: dict[str, Any] = {CONF_BEACON: uuid_.hex()}
                 for key, value in ((CONF_BEACON_MAJOR, major), (CONF_BEACON_MINOR, minor)):
                     if value is not None:
-                        data[key] = value
+                        beacon[key] = value
+                if sub is not None:
+                    # Saved onto the phone picked: its name, id and rules kept.
+                    self.hass.config_entries.async_update_subentry(
+                        paddock_entry, sub, data={**sub.data, **beacon})
+                    if (card := self._card()) is not None:
+                        card.logs("sidecar_phone_added", phone=name, joined=True)
+                    return self.async_abort(reason="android_phone_added",
+                                            description_placeholders={"name": name})
+                data = {**beacon, CONF_PHONE_ID: uuid.uuid4().hex}
                 self.hass.config_entries.async_add_subentry(paddock_entry, ConfigSubentry(
                     data=MappingProxyType(data), subentry_type=SUBENTRY_PHONE,
                     title=name, unique_id=None))
@@ -268,7 +343,9 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
             step_id="android",
             # The name and the two numbers are kept on a retry; the UUID never is.
             data_schema=vol.Schema({
-                vol.Required(CONF_NAME, default=shown.get(CONF_NAME, "")): str,
+                **self._which_field(keyless, shown),
+                (vol.Optional if keyless else vol.Required)(
+                    CONF_NAME, default=shown.get(CONF_NAME, "")): str,
                 vol.Required(CONF_BEACON): str,
                 **_beacon_number_fields(shown.get(CONF_BEACON_MAJOR),
                                         shown.get(CONF_BEACON_MINOR)),
@@ -341,6 +418,18 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
                     card.logs("sidecar_phone_refused", reason="already_in_paddock")
                 return self.async_abort(reason="already_in_paddock",
                                         description_placeholders={"name": existing.title})
+        if self._picked is not None:
+            # "Which phone is this?" picked a phone already on the list: the
+            # key is saved onto it, its name, id and rules kept.
+            sub = self._picked_phone(paddock_entry)
+            if sub is None:
+                return self._picked_changed()
+            self.hass.config_entries.async_update_subentry(
+                paddock_entry, sub, data={**sub.data, CONF_IRK: key.hex()})
+            if card is not None:
+                card.logs("sidecar_phone_added", phone=sub.title, joined=True)
+            return self.async_abort(reason="phone_added",
+                                    description_placeholders={"name": sub.title})
         self.hass.config_entries.async_add_subentry(paddock_entry, ConfigSubentry(
             data=MappingProxyType({CONF_IRK: key.hex(), CONF_PHONE_ID: uuid.uuid4().hex}),
             subentry_type=SUBENTRY_PHONE, title=self._name, unique_id=None))
@@ -358,8 +447,9 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
 
 
 class SidecarSetupMixin:
-    """The config flow's two held-back creation steps: a Paddock
-    (`async_step_paddock`) and a Sidecar's card (`async_step_sidecar`), with
+    """The config flow's two creation steps beside a lock's: a Paddock
+    (`async_step_paddock`, on every install) and a Sidecar's card
+    (`async_step_sidecar`, held back without the development overlay), with
     the list of boards that have no card yet (`_new_sidecars`). A base class of
     `LocklyGattspeedConfigFlow`; the menu of its `user` step offers them, and
     Home Assistant reaches each by its step name. They call only
@@ -401,13 +491,13 @@ class SidecarSetupMixin:
     async def async_step_paddock(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Set up the house's Lockly GATTspeed Paddock.
+        """Set up the house's Lockly GATTspeed Paddock, on every install.
 
-        One per house: phones are added to it afterwards, as sub-entries, with
-        **Add phone** on a GATTspeed Sidecar's row.
+        One per house, refused while one exists, disabled or ignored too:
+        phones are added to it afterwards, as sub-entries, with **Add phone**
+        on the Paddock's row. Without the development overlay it is the list
+        of the home's phones, for their notifications.
         """
-        if (refused := await _async_refusal(self)) is not None:
-            return refused
         if PADDOCK_UNIQUE_ID in self._async_current_ids():
             return self.async_abort(reason="paddock_exists")
         if user_input is None:

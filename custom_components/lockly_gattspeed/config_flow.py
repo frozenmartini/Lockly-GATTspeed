@@ -33,6 +33,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from typing import Any
+from uuid import uuid4
 
 import voluptuous as vol
 from bleak.exc import BleakError
@@ -50,8 +51,9 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     ConfigSubentryFlow,
     OptionsFlow,
+    SubentryFlowResult,
 )
-from homeassistant.const import CONF_ADDRESS, CONF_EMAIL, CONF_PASSWORD
+from homeassistant.const import CONF_ADDRESS, CONF_EMAIL, CONF_NAME, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import UnknownHandler
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -73,9 +75,16 @@ from .cloud import (
     shared_names,
 )
 from .paddock import (
+    CONF_PHONE_ID,
+    SUBENTRY_PHONE,
     is_lock,
     is_paddock,
+    name_error,
+    phones,
+    tracked,
 )
+from . import notify_phones
+from .automation_feed import NO_NAME, listed, tracker_entity_id, who_options
 from .sidecar_card import is_sidecar_entry
 from .sidecar_config_flow import (
     SUBENTRY_SIDECAR_PHONE,
@@ -91,7 +100,6 @@ from .const import (
     CONF_AUTOLOCK_DELAY,
     CONF_PUSH,
     CONF_DOOR_CONTACT,
-    CONF_NOTIFY_PHONES,
     DOOR_CONTACT_DEVICE_CLASSES,
     CONF_HOUSE_CODE,
     CONF_LOCK_NAME,
@@ -278,22 +286,23 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         no Paddock yet. A Sidecar is offered while a board with the Sidecar
         firmware has no card yet.
 
-        Both are held back in an installation without the development overlay
-        (Step G): there a home with a lock is offered the lock alone, however
-        many Sidecar boards are about.
+        The Paddock is offered on every install: without the development
+        overlay it is the list of the home's phones, for their notifications.
+        The Sidecar's card is held back there (Step G), however many Sidecar
+        boards are about.
         """
         entries = [e for e in self.hass.config_entries.async_entries(DOMAIN)
                    if getattr(e, "source", None) != SOURCE_IGNORE]
         if not any(is_lock(e) for e in entries):
             return await self.async_step_lock(user_input)
         options = ["lock"]
-        if await _async_enabled(self.hass):
-            # Held back without the overlay: only a lock is offered, whatever
-            # boards are about.
-            if not any(is_paddock(e) for e in entries):
-                options.append("paddock")
-            if self._new_sidecars():
-                options.append("sidecar")
+        if not any(is_paddock(e) for e in entries):
+            options.append("paddock")
+        # Awaited every time, before the boards are asked: this primes the
+        # loader. Held back without the overlay: no Sidecar, whatever boards
+        # are about.
+        if await _async_enabled(self.hass) and self._new_sidecars():
+            options.append("sidecar")
         if options == ["lock"]:
             return await self.async_step_lock(user_input)
         return self.async_show_menu(step_id="user", menu_options=options)
@@ -948,16 +957,18 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Phones live in the Paddock, and are added from a Sidecar's row
-        (owner, 2026-11-17, #30): an iPhone by pairing it with the board, an
-        Android phone by its Companion app's beacon. The Paddock offers no
-        *Add phone* of its own; the phones already on its row keep Home
-        Assistant's Rename and Delete.
+        """Phones live in the Paddock. Its row has **Add phone**, and every
+        phone on it a gear, for its notifications (`PaddockPhoneFlow`, on
+        every install, owner 2026-12-12). A Sidecar's row adds a phone to be
+        listened for (owner, 2026-11-17, #30): an iPhone by pairing it with
+        the board, an Android phone by its Companion app's beacon.
 
-        Listed only where the development overlay is available: this is
-        synchronous, so it reads what the loader settled and never imports (a
-        loaded Paddock or Sidecar entry has settled it; before that nothing is
-        offered)."""
+        The Sidecar's is listed only where the development overlay is
+        available: this is synchronous, so it reads what the loader settled
+        and never imports (a loaded Sidecar entry has settled it; before that
+        nothing is offered)."""
+        if is_paddock(config_entry):
+            return {SUBENTRY_PHONE: PaddockPhoneFlow}
         if not _enabled():
             return {}
         if is_sidecar_entry(config_entry):
@@ -1063,18 +1074,16 @@ class LocklyOptionsFlow(OptionsFlow):
         options = ["door_contact"]
         if has_contact:
             options.append("autolock")
-        # Dispatch (rework #70): the phones this lock notifies.
-        options.append("dispatch")
         options.append("names")
         link = self._link()
         caps = getattr(link, "caps", None)
         if caps is not None and caps.supports_homekit:
             # Only for a model that can be paired to Apple Home at all.
-            options.insert(options.index("dispatch"), "apple_home")
+            options.insert(options.index("names"), "apple_home")
         # Cloud Notifications is offered only where the lock's own Wi-Fi is
         # set up (owner, 2026-11-26). It applies live, with no reload.
         if self.config_entry.data.get(CONF_WIFI_SET_UP) is True:
-            options.insert(options.index("dispatch"), "push")
+            options.insert(options.index("names"), "push")
         return self.async_show_menu(
             step_id="init", menu_options=options)
 
@@ -1495,32 +1504,6 @@ class LocklyOptionsFlow(OptionsFlow):
             step_id="door_contact", data_schema=vol.Schema(schema)
         )
 
-    async def async_step_dispatch(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Dispatch (rework #70): which phones this lock's notification goes
-        to, as their Home Assistant app's notify entities. Read by
-        `dispatch.Dispatch` at each send, so it applies with no reload.
-        Leaving it empty clears the setting, as the door contact's step does.
-        """
-        if user_input is not None:
-            return self._save(user_input, clear=(CONF_NOTIFY_PHONES,))
-        current = self.config_entry.options.get(CONF_NOTIFY_PHONES)
-        schema = {
-            vol.Optional(
-                CONF_NOTIFY_PHONES,
-                **suggesting(current),
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    filter={"integration": "mobile_app", "domain": "notify"},
-                    multiple=True,
-                )
-            )
-        }
-        return self.async_show_form(
-            step_id="dispatch", data_schema=vol.Schema(schema)
-        )
-
     def _link(self) -> Any:
         return getattr(getattr(self.config_entry, "runtime_data", None), "link", None)
 
@@ -1539,3 +1522,178 @@ class LocklyOptionsFlow(OptionsFlow):
             merged.pop(key, None)
         merged.update(user_input)
         return self.async_create_entry(data=merged)
+
+
+# ── The Paddock's phones: their notifications ────────────────────────────────
+
+HOME_DOMAINS = ["person", "device_tracker", "binary_sensor", "input_boolean", "switch"]
+"""What "This phone is home when" takes: a person, a device tracker, a
+presence sensor, a toggle or a switch (owner, 2026-12-13)."""
+
+
+class PaddockPhoneFlow(ConfigSubentryFlow):
+    """*Add phone* on the Paddock's row, and the gear of every phone on it:
+    one form, the phone's notification rules (rework #107; owner,
+    2026-12-12). *Add phone* also names the phone, and makes a phone with no
+    key: it gets notifications and is listened for by nothing. The gear has
+    no name field (Rename is Home Assistant's) and keeps every other key of
+    the phone, a tracked phone's key included.
+
+    The rules are stored as the phone's `notify` (`notify_phones.cleaned`)
+    and read by Dispatch at each send, so a change applies with nothing
+    reloaded: the gear updates the sub-entry and never reloads the Paddock
+    (a loaded Paddock has an update listener, so the reload variant would
+    raise)."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = str(user_input.get(CONF_NAME) or "").strip()
+            if (err := name_error(name, [s.title for s in phones(entry)])) is not None:
+                errors[CONF_NAME] = err
+            errors.update(self._rule_errors(entry, user_input, None))
+            if not errors:
+                return self.async_create_entry(
+                    title=name,
+                    data={CONF_PHONE_ID: uuid4().hex,
+                          notify_phones.CONF_NOTIFY: notify_phones.cleaned(
+                              user_input, [e.entry_id for e in self._locks()])})
+        shown = dict(user_input) if user_input is not None else {
+            notify_phones.ACTIONS: list(notify_phones.ACTION_CHOICES)}
+        return self.async_show_form(step_id="user", data_schema=self._schema(shown, name=True),
+                                    errors=errors)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        entry = self._get_entry()
+        sub = self._get_reconfigure_subentry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = self._rule_errors(entry, user_input, sub.subentry_id)
+            if not errors:
+                return self.async_update_and_abort(
+                    entry, sub, data_updates={notify_phones.CONF_NOTIFY: notify_phones.cleaned(
+                        self._keep_hidden_methods(sub, user_input),
+                        [e.entry_id for e in self._locks()])})
+        shown = dict(user_input) if user_input is not None else self._stored(sub)
+        return self.async_show_form(step_id="reconfigure", data_schema=self._schema(shown),
+                                    errors=errors)
+
+    @staticmethod
+    def _keep_hidden_methods(sub: Any, user_input: dict[str, Any]) -> dict[str, Any]:
+        """The submitted rules with the stored methods the form does not
+        offer now kept (Auto Unlock while it cannot happen): the form leaves
+        them out, and saving the gear untouched must not widen "Auto Unlock
+        only" to every method."""
+        stored = sub.data.get(notify_phones.CONF_NOTIFY)
+        if not isinstance(stored, Mapping):
+            return user_input
+        offered = notify_phones.method_choices(_enabled())
+        hidden = [m for m in listed(stored.get(notify_phones.METHODS_KEY)) if m not in offered]
+        if not hidden:
+            return user_input
+        return {**user_input, notify_phones.METHODS_KEY: [
+            *listed(user_input.get(notify_phones.METHODS_KEY)), *hidden]}
+
+    def _locks(self) -> list[Any]:
+        """The home's locks, as `is_lock` takes them (an ignored one left out)."""
+        return [e for e in self.hass.config_entries.async_entries(DOMAIN) if is_lock(e)]
+
+    def _stored(self, sub: Any) -> dict[str, Any]:
+        """What the gear's form shows first: the stored rules (both directions
+        when none are stored), and for a tracked phone with no home entity its
+        own Paddock entity as the suggestion."""
+        stored = sub.data.get(notify_phones.CONF_NOTIFY)
+        shown = dict(stored) if isinstance(stored, Mapping) else {}
+        if not shown.get(notify_phones.ACTIONS):
+            shown[notify_phones.ACTIONS] = list(notify_phones.ACTION_CHOICES)
+        if not shown.get(notify_phones.HOME) and tracked(sub):
+            suggested = tracker_entity_id(self.hass, sub.data.get(CONF_PHONE_ID))
+            if suggested:
+                shown[notify_phones.HOME] = suggested
+        return shown
+
+    def _rule_errors(self, entry: Any, user_input: Mapping[str, Any],
+                     own_id: str | None) -> dict[str, str]:
+        """The checks at Submit: a home entity with "Only when away" and a
+        phone to send to; one notify entity per phone; a direction ticked."""
+        errors: dict[str, str] = {}
+        to = user_input.get(notify_phones.TO)
+        when = user_input.get(notify_phones.WHEN)
+        if to and when != notify_phones.WHEN_ALWAYS and not user_input.get(notify_phones.HOME):
+            errors[notify_phones.HOME] = "home_needed"
+        if to:
+            for sub in phones(entry):
+                if sub.subentry_id == own_id:
+                    continue
+                other = sub.data.get(notify_phones.CONF_NOTIFY)
+                if isinstance(other, Mapping) and other.get(notify_phones.TO) == to:
+                    errors[notify_phones.TO] = "phone_taken"
+                    break
+        if not listed(user_input.get(notify_phones.ACTIONS)):
+            errors[notify_phones.ACTIONS] = "direction_needed"
+        return errors
+
+    def _people(self) -> list[selector.SelectOptionDict]:
+        """"No name", then every loaded lock's names (the people synced from
+        Lockly and the credentials' labels), each once."""
+        groups: list[list[Any]] = []
+        for entry in self._locks():
+            link = getattr(getattr(entry, "runtime_data", None), "link", None)
+            if link is None:
+                continue
+            groups.append(list((getattr(link, "user_names", None) or {}).values()))
+            credentials = getattr(link, "credential_names", None)
+            groups.append(list(credentials.labels()) if credentials is not None else [])
+        found = [n for n in who_options(*groups) if n != NO_NAME]
+        return [selector.SelectOptionDict(value=NO_NAME, label="No name"),
+                *(selector.SelectOptionDict(value=n, label=n) for n in found)]
+
+    def _schema(self, shown: Mapping[str, Any], *, name: bool = False) -> vol.Schema:
+        """The one form, for *Add phone* (`name`) and the gear. A select
+        refuses a value that is not among its options, so the locks and the
+        methods shown are first cut to what is offered now."""
+        locks = self._locks()
+        lock_ids = {e.entry_id for e in locks}
+        methods = notify_phones.method_choices(_enabled())
+        picked_locks = [i for i in listed(shown.get(notify_phones.LOCKS))
+                        if i in lock_ids]
+        picked_methods = [m for m in listed(shown.get(notify_phones.METHODS_KEY))
+                          if m in methods]
+        fields: dict[Any, Any] = {}
+        if name:
+            fields[vol.Required(CONF_NAME, default=str(shown.get(CONF_NAME) or ""))] = str
+        fields[vol.Optional(notify_phones.TO, **suggesting(shown.get(notify_phones.TO)))] = (
+            selector.EntitySelector(selector.EntitySelectorConfig(
+                filter={"integration": "mobile_app", "domain": "notify"})))
+        fields[vol.Optional(notify_phones.LOCKS, **suggesting(picked_locks))] = (
+            selector.SelectSelector(selector.SelectSelectorConfig(
+                options=[selector.SelectOptionDict(value=e.entry_id, label=e.title)
+                         for e in locks],
+                multiple=True, mode=selector.SelectSelectorMode.LIST)))
+        fields[vol.Required(notify_phones.WHEN, default=(
+            notify_phones.WHEN_ALWAYS if shown.get(notify_phones.WHEN) == notify_phones.WHEN_ALWAYS
+            else notify_phones.WHEN_AWAY))] = selector.SelectSelector(selector.SelectSelectorConfig(
+                options=[notify_phones.WHEN_AWAY, notify_phones.WHEN_ALWAYS],
+                mode=selector.SelectSelectorMode.LIST, translation_key="notify_when"))
+        fields[vol.Optional(notify_phones.HOME, **suggesting(shown.get(notify_phones.HOME)))] = (
+            selector.EntitySelector(selector.EntitySelectorConfig(domain=HOME_DOMAINS)))
+        fields[vol.Optional(notify_phones.ACTIONS,
+                            **suggesting(listed(shown.get(notify_phones.ACTIONS))))] = (
+            selector.SelectSelector(selector.SelectSelectorConfig(
+                options=list(notify_phones.ACTION_CHOICES), multiple=True,
+                mode=selector.SelectSelectorMode.LIST, translation_key="action")))
+        fields[vol.Optional(notify_phones.METHODS_KEY, **suggesting(picked_methods))] = (
+            selector.SelectSelector(selector.SelectSelectorConfig(
+                options=list(methods), multiple=True,
+                mode=selector.SelectSelectorMode.DROPDOWN, translation_key="method")))
+        fields[vol.Optional(notify_phones.PEOPLE,
+                            **suggesting(list(listed(shown.get(notify_phones.PEOPLE)))))] = (
+            selector.SelectSelector(selector.SelectSelectorConfig(
+                options=self._people(), multiple=True, custom_value=True,
+                mode=selector.SelectSelectorMode.DROPDOWN)))
+        return vol.Schema(fields)

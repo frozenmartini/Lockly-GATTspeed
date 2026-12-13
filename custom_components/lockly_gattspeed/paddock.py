@@ -271,6 +271,15 @@ def ibeacon_of(manufacturer_data: Any) -> tuple[bytes, int, int] | None:
             int.from_bytes(data[20:22], "big"))
 
 
+def tracked(sub: Any) -> bool:
+    """Whether a phone sub-entry can be listened for: it has an IRK or a
+    beacon. A phone with neither is on the list for its notifications only
+    (`notify_phones.py`), and invisible to everything that listens. The same
+    test as the Sidecar board's phone list (`sidecar_card_phones.phone_list`)."""
+    data = getattr(sub, "data", None) or {}
+    return bool(data.get(CONF_IRK)) or beacon_of(data) is not None
+
+
 def name_error(name: str, others: Iterable[str]) -> str | None:
     """Why a phone name can't be used, or None.
 
@@ -1388,6 +1397,21 @@ class PaddockData:
     that reload runs schedules none. Gone with the reload's unload."""
 
 
+@dataclass
+class PaddockList:
+    """A Paddock set up without the development overlay: only the list of
+    the home's phones, for their notifications (`notify_phones.py`). Nothing
+    listens, nothing is forwarded, nothing is timed; the phone sub-entries are
+    read where they are needed."""
+
+
+async def async_setup_paddock_list(hass: HomeAssistant, entry: Any) -> bool:
+    """Set up the Paddock as its list only: no logs file, no timer, no
+    platform, no update listener, no feed."""
+    entry.runtime_data = PaddockList()
+    return True
+
+
 async def async_setup_paddock(hass: HomeAssistant, entry: Any) -> bool:
     """Set up the Paddock: its phones, their entities, and the listening.
 
@@ -1448,12 +1472,12 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
     from homeassistant.components import bluetooth
     from homeassistant.helpers.event import async_track_time_interval
 
-    tracked = [
+    listened = [
         Phone(s.subentry_id, s.title, s.data[CONF_PHONE_ID],
               (_matcher(bytes.fromhex(s.data[CONF_IRK])) if beacon_of(s.data) is None
                else _never),
               beacon=beacon_of(s.data))
-        for s in phones(entry)
+        for s in phones(entry) if tracked(s)
     ]
     # The doors this Paddock uses: each Sidecar's door, every one with its
     # Sidecar on it. What they are built from is taken at the same moment,
@@ -1478,9 +1502,9 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
     from .paddock_gate_tuning import GateTuning
 
     gate_tuning = GateTuning(logs)
-    logs("paddock_setup", phone_count=len(tracked),
-         beacon_phones=sum(p.beacon is not None for p in tracked),
-         phones=sorted(p.name for p in tracked),
+    logs("paddock_setup", phone_count=len(listened),
+         beacon_phones=sum(p.beacon is not None for p in listened),
+         phones=sorted(p.name for p in listened),
          home_after_in_a_row=clock.home_in_a_row, away_after_silent_s=clock.away_silent_s,
          hold_s=clock.hold_s,
          doors=doors,
@@ -1495,16 +1519,16 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
         # tuning numbers the number platform, with the meters on and a
         # Sidecar door. Asked before the presses exist: the number platform
         # is asked for whenever there are tracked phones
-        # (`presses=bool(tracked)`), and loads empty if none of the doors
+        # (`presses=bool(listened)`), and loads empty if none of the doors
         # ends up with presses.
         platforms.extend(dev.extra_platforms(sidecar_doors=sidecar_doors,
-                                             presses=bool(tracked)))
+                                             presses=bool(listened)))
     # The recorder runs wherever a Sidecar's door is watched, on every
     # install (owner, 2026-10-04: the Sidecar and the Paddock are for public
     # release). Only its sensors (the meters) and its logs file are
     # development-only, each behind its own switch. The gates'
     # numbers are built above, before the setup record.
-    crossings = _crossings(hass, tracked, logs, doors, tuning=gate_tuning) if doors else None
+    crossings = _crossings(hass, listened, logs, doors, tuning=gate_tuning) if doors else None
     # Each phone's Learned Away Radio (Step A, RA-33, RA-40): wherever the
     # recorder runs crossings, presses or not, from the last reload if there
     # was one, else from storage. The recorder notes each away to it and
@@ -1512,13 +1536,13 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
     away_radio, away_radio_store = None, None
     if crossings is not None:
         away_radio, away_radio_store = await _async_away_radio(
-            hass, entry, logs, memory, names={p.phone_id: p.name for p in tracked})
+            hass, entry, logs, memory, names={p.phone_id: p.name for p in listened})
         crossings.away_radio = away_radio
     # 7c: the doors whose crossings decide: every watched door, each with
     # its Sidecar, wherever the recorder (the gates) is running.
     crossing_doors = sidecar_doors if crossings is not None else []
 
-    listener = Listener(tracked, logs, bluetooth.MONOTONIC_TIME,
+    listener = Listener(listened, logs, bluetooth.MONOTONIC_TIME,
                         memory=memory,
                         recorder=crossings,
                         crossing_doors=crossing_doors,
@@ -1556,7 +1580,7 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
     if lock_sources:
         from .paddock_arrival_presses import ArrivalPresses
 
-        all_presses = {p.phone_id: ArrivalPresses(p, logs) for p in tracked}
+        all_presses = {p.phone_id: ArrivalPresses(p, logs) for p in listened}
         for presses in all_presses.values():
             # Each press with the switch on, to the automation types.
             presses.listeners.append(_press_handover(hass, presses.phone))
@@ -1575,7 +1599,7 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
 
         press_tuning = PressTuning(logs)
         door_best, door_best_store = await _async_door_best(
-            hass, entry, logs, memory, names={p.phone_id: p.name for p in tracked})
+            hass, entry, logs, memory, names={p.phone_id: p.name for p in listened})
         door_best.tuning = press_tuning
         for presses in all_presses.values():
             presses.door_best = door_best
@@ -1590,7 +1614,7 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
             hass, entry, logs, all_presses,
             lock_sources=lock_sources, lockless_sources=lockless_sources,
             now=bluetooth.MONOTONIC_TIME)
-        for phone in tracked:
+        for phone in listened:
             if phone.phone_id in all_presses:
                 all_presses[phone.phone_id].act = (
                     lambda action, board, phone=phone, presses=all_presses[phone.phone_id]:
@@ -1695,7 +1719,7 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
     entry.async_on_unload(async_track_time_interval(
         hass, _listen, timedelta(seconds=LISTEN_S), name="lockly_gattspeed paddock"))
     if crossings is not None:
-        entry.async_on_unload(_follow_signals(hass, tracked, crossings, logs,
+        entry.async_on_unload(_follow_signals(hass, listened, crossings, logs,
                                               sidecar_doors=sidecar_doors))
     if controller is not None:
         # The door boards' readings to the presses, through the controller's
@@ -2095,10 +2119,16 @@ async def _async_reload(hass: HomeAssistant, entry: Any) -> None:
 
 
 def _entry_shape(entry: Any) -> tuple:
-    """The entry's data, options and phones, as something to compare."""
+    """The entry's data, options and tracked phones, as something to
+    compare. A phone's `notify` rules are left out, and so is a phone with no
+    key: neither changes what is listened for, so neither reloads."""
+    from .notify_phones import CONF_NOTIFY  # noqa: PLC0415
+
     options = dict(entry.options or {})
-    phones_ = sorted((sid, getattr(sub, "title", None), repr(sorted(dict(sub.data).items())))
-                     for sid, sub in (getattr(entry, "subentries", None) or {}).items())
+    phones_ = sorted((sid, getattr(sub, "title", None),
+                      repr(sorted((k, v) for k, v in dict(sub.data).items() if k != CONF_NOTIFY)))
+                     for sid, sub in (getattr(entry, "subentries", None) or {}).items()
+                     if tracked(sub))
     return (repr(sorted(dict(entry.data or {}).items())), repr(sorted(options.items())),
             tuple(phones_))
 
@@ -2145,6 +2175,9 @@ async def _async_save_learned(data: Any, attr: str) -> Exception | None:
 
 
 async def async_unload_paddock(hass: HomeAssistant, entry: Any) -> bool:
+    if isinstance(entry.runtime_data, PaddockList):
+        # The list only: nothing was set up, so nothing is taken down.
+        return True
     # The platforms first. If they refuse, the entry goes on running -- its
     # listener still decides -- so nothing is taken down before the unload is known to succeed (review
     # 2026-09-28 #2).

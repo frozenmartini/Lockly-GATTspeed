@@ -5,7 +5,8 @@ things, and it is the only place either is produced:
 
 - the **automation event**, `lockly_gattspeed_event`;
 - the **phone notification**, "Front Door: Mary unlocked by PIN pad", sent
-  through Home Assistant's mobile app to the phones chosen for this lock.
+  through Home Assistant's mobile app to the home's phones whose rules this
+  going out passes (`notify_phones.py`).
 
 It is one object per lock (`link.dispatch`), made at setup before anything
 can push, and it stands outside the link's console as the Logbook's rows do
@@ -78,12 +79,15 @@ scheduled, inside its own guard: a hand-over that fails stops nothing.
 The failed lock's own record of a jam of our lock (`link.jam_own_record`) is
 handed to none of them (owner, 2026-12-10); its event fires as before.
 
-**The two boxes.** Each going out has a *method* (`method_of`: keypad,
-fingerprint, the thumbturn, our own command, ...), and each method has two
-boxes: one for the event, one for the phone notification. The event box is
-on and the phone box off until set. They are stored with the chosen phones
-in the lock entry's options, and `settings` is the only reader, so the place
-a person sets them can change without anything here changing.
+**The event and the phones.** Each going out has a *method* (`method_of`:
+keypad, fingerprint, the thumbturn, our own command, ...). The automation
+event fires for every method. The phone notification goes to the home's
+phones, the sub-entries of the Paddock (`notify_phones.phones`, read at each
+send): a phone that has this lock ticked, and whose direction, method, people
+and home rules the going out passes (`notify_phones.refusal`). The wait for
+a name keeps the phone waiting past the event's 4 s only when a phone of
+this lock wants the method (`_phone_wanted`); direction, people and home are
+judged at the send, when the name is known.
 """
 
 from __future__ import annotations
@@ -119,8 +123,6 @@ from .activity import (  # noqa: F401 - the method tables are read through `disp
 )
 from .automation_feed import door_record, send
 from .const import (
-    CONF_DISPATCH_BOXES,
-    CONF_NOTIFY_PHONES,
     DOMAIN,
     EVENT_NAME_LIMIT_S,
     EVENT_TYPE,
@@ -133,24 +135,22 @@ from .const import (
     logbook_unique_id,
 )
 from .logbook_eligibility import event_eligible
+from . import notify_phones
 from .proto.access_log import PWD_ID_NONE, event_name
 from .row_hold import EVENT_HOMEASSISTANT_STOP, Answer
 
 _LOGGER = logging.getLogger(__name__)
 
 EVENT, PHONE = "event", "phone"
-"""The two boxes of a method, and the two outputs of a change."""
+"""The two outputs of a change."""
 BOTH: tuple[str, str] = (EVENT, PHONE)
-
-BOX_DEFAULT: tuple[bool, bool] = (True, False)
-"""(event, phone) until set: the event fires as it always has, and no phone
-is notified."""
 
 _PERSON_METHODS = frozenset(
     {m for m, types in _TYPE_METHODS if any(fcm_names(t) for t in types)} | {"app"})
 """The methods that name a person (`fcm_names` types, and the app): a phone
-notification alone that names a person with no method (`other`) goes out
-when any of their phone boxes is on (plan 2026-12-11, 4.5)."""
+notification alone that names a person with no method (`other`) takes them
+all as its candidates: a phone whose method list holds any of them passes
+(plan 2026-12-11, 4.5)."""
 
 _EARLY_KEEP = 32
 """How many changes made before the attach are kept; a bound on memory."""
@@ -334,9 +334,9 @@ class Dispatch:
             self._alone_keys.add(change.key)
         if person is not None:
             if self._wants_name(change):
-                # Only a change that would have been held writes its wait: a
-                # lock with no source, or one neither output wants, waits
-                # for nothing (`fcm_name_wait`).
+                # Only a change that would have been held writes its wait:
+                # one of ours, a method that names nobody, or a lock where
+                # no event can fire waits for nothing (`fcm_name_wait`).
                 self._wait_ended(0, _person_result(person), BOTH)
             self._out_change(_with_person(change, person), "notification", 0)
             return
@@ -363,15 +363,9 @@ class Dispatch:
     def _wants_name(self, change: FastChange) -> bool:
         """Whether this change is held for its name: someone else's
         (`kind` None), by a method that names a person (`fcm_names`), on a
-        lock where an event can fire (`event_eligible`), and wanted by one
-        of its outputs at least (the event box on, or the phone box on with a
-        phone chosen)."""
-        if change.kind is not None or not fcm_names(change.open_type):
-            return False
-        if not event_eligible(self.link):
-            return False
-        event_on, phone_on = self.box(method_of(change.open_type))
-        return event_on or (phone_on and bool(self.phones()))
+        lock where an event can fire (`event_eligible`)."""
+        return (change.kind is None and bool(fcm_names(change.open_type))
+                and event_eligible(self.link))
 
     def holds(self, key: str | None) -> bool:
         """Whether the change with this key still waits for its name, for
@@ -484,7 +478,7 @@ class Dispatch:
         (`link_fcm._fcm_phone_alone`, which has checked that no command of
         ours is in flight and that the bolt is known and shown the other
         way): the phone notification alone goes out, through `_go_out` with
-        only the phone and no direction, so no event and no hand-over. Not
+        only the phone, so no event, no flag cleared and no hand-over. Not
         after Home Assistant's stop, not on a lock where no event can fire,
         and not before setup has attached: skipped, not kept. When a phone
         went out, that direction's pending flag is set, or taken at once by a
@@ -501,18 +495,17 @@ class Dispatch:
         verb = "locked" if locked else "unlocked"
         message = verb if method == "other" else f"{verb} by {METHOD_WORDS[method]}"
         if method == "other" and named:
-            phone_on = any(self.box(m)[1] for m in _PERSON_METHODS)
+            candidates = tuple(sorted(_PERSON_METHODS))
         else:
-            phone_on = self.box(method)[1]
+            candidates = (method,)
         data = {"lock_name": self.link.name, "user": user, "message": message}
         waited = max(0, round((self._now() - arrived).total_seconds() * 1000))
-        self._go_out(method, data, arrived.timestamp(), what="notification_alone",
-                     by="notification", waited_ms=waited, outputs=(PHONE,), locked=None,
-                     phone_box=phone_on)
+        passed = self._go_out(method, data, arrived.timestamp(), what="notification_alone",
+                              by="notification", waited_ms=waited, outputs=(PHONE,),
+                              locked=bool(locked), phone_methods=candidates)
         # Only when a phone was there to notify (as `_async_notify` picks
         # them): a notification that reached no phone spends no later one's.
-        live = [p for p in self.phones() if self.hass.states.get(p) is not None]
-        if phone_on and live and not self._claim_waiting(bool(locked)):
+        if _reachable(self.hass, passed) and not self._claim_waiting(bool(locked)):
             self._sent_alone[bool(locked)] = True
 
     def _claim_waiting(self, locked: bool) -> bool:
@@ -545,14 +538,10 @@ class Dispatch:
         """Whether this going out waits for the name heard at the door:
         someone else's, a thumbturn, key, Home Key or lock-button type
         (`hand_named_type`), on a lock the Paddock names (it has a namer),
-        where an event can fire, and wanted by one of its outputs at least
-        (as `_wants_name`)."""
-        if ours or not hand_named_type(open_type):
-            return False
-        if getattr(self.link, "_row_namer", None) is None or not event_eligible(self.link):
-            return False
-        event_on, phone_on = self.box(method_of(open_type))
-        return event_on or (phone_on and bool(self.phones()))
+        where an event can fire."""
+        return (not ours and bool(hand_named_type(open_type))
+                and getattr(self.link, "_row_namer", None) is not None
+                and event_eligible(self.link))
 
     def _ask_namer(self, act: Any) -> Answer:
         """The namer's answer, as the held Logbook entries ask it: a namer
@@ -692,16 +681,13 @@ class Dispatch:
 
     @callback
     def _event_limit(self, key: str) -> None:
-        """4 s: the event goes out with no name, if it has not. With no phone
-        to notify the wait ends here; with one, the phone keeps waiting. The
-        event's wait is over either way: a method whose event box is off
-        fires nothing now (`dispatch` `event_fired: false`), and a box turned
-        on later fires no event long after 4 s."""
+        """4 s: the event goes out with no name, if it has not. With no
+        phone of this lock that wants the method the wait ends here; with
+        one, the phone keeps waiting."""
         held = self._held.get(key)
         if held is None or EVENT not in held.waiting:
             return
-        _event_on, phone_on = self.box(method_of(held.change.open_type))
-        if not (phone_on and self.phones()):
+        if not self._phone_wanted((method_of(held.change.open_type),)):
             self._send_waiting(held, "limit", "limit", held.change)
         else:
             self._send(held, (EVENT,), "limit", "limit", held.change)
@@ -802,29 +788,33 @@ class Dispatch:
                 what: str, by: str, waited_ms: int | None,
                 outputs: tuple[str, ...], locked: bool | None,
                 people: tuple[str, ...] = (), jam: bool = False,
-                phone_box: bool | None = None, alone_before: bool = False) -> None:
-        """The one place the event fires and the phones are notified, each by
-        its own box of this method (`phone_box`, when given, for the phone's)
-        and only when it is in `outputs`. When the event fires and the going
-        out moved the bolt (`locked`, None for a record that moved none, or
-        the failed lock's own record of a jam: `jam`), it is handed to the
-        automation types too, last.
+                alone_before: bool = False,
+                phone_methods: tuple[str, ...] | None = None) -> list[str]:
+        """The one place the event fires and the phones are notified, each
+        only when it is in `outputs`. The phones are this lock's
+        (`_lock_phones`), each judged by its rules (`notify_phones.refusal`):
+        the direction from `locked` (None passes it); the methods
+        `phone_methods`, else this method. When the event fires and the
+        going out moved the bolt (`locked`, None for a record
+        that moved none, or the failed lock's own record of a jam: `jam`), it
+        is handed to the automation types too, last.
 
         `alone_before`: its phone notification already went out alone (it
         took `phone_alone`'s pending flag at its arrival, `_take_alone`), so
         the phone is taken out of its outputs (`phone: sent_alone_before`).
         A going out with the event output and a direction (`locked`) clears
-        the other way's flag."""
-        event_on, phone_on = self.box(method)
-        if phone_box is not None:
-            phone_on = phone_box
+        the other way's flag; without the event output (`phone_alone`) it
+        clears none and hands nothing over.
+
+        Returns the notify entities of the phones that passed: the sending
+        itself is only scheduled here."""
         record_outputs = outputs
         alone_before = alone_before and PHONE in outputs
         if alone_before:
             outputs = tuple(o for o in outputs if o != PHONE)
         if locked is not None and EVENT in outputs:
             self._sent_alone[not locked] = False
-        event_on = event_on and EVENT in outputs
+        event_on = EVENT in outputs
         hand_over = event_on and locked is not None
         record = {"method": method, "what": what, "by": by,
                   "output": _output_word(record_outputs), "event_fired": event_on,
@@ -834,7 +824,19 @@ class Dispatch:
             record["jam"] = True
         if event_on:
             self.hass.bus.async_fire(EVENT_TYPE, data, time_fired=time_fired)
-        phones = self.phones() if phone_on and PHONE in outputs else []
+        phones: list[str] = []
+        held: dict[str, int] = {}
+        if PHONE in outputs:
+            methods = phone_methods if phone_methods is not None else (method,)
+            for phone in self._lock_phones():
+                why = notify_phones.refusal(self.hass, phone, locked=locked,
+                                            methods=methods, user=data.get("user"),
+                                            people=people)
+                if why is None:
+                    phones.append(phone.to)
+                else:
+                    held[why] = held.get(why, 0) + 1
+        record["phones_held"] = held
         if alone_before:
             self.link.logs("dispatch", **record, phone="sent_alone_before", phones=0,
                            phones_missing=0)
@@ -848,6 +850,7 @@ class Dispatch:
                 f"{DOMAIN} dispatch {self.link.address}")
         if hand_over:
             self._hand_over(method, data, bool(locked), people)
+        return phones
 
     def _hand_over(self, method: str, data: dict, locked: bool,
                    people: tuple[str, ...]) -> None:
@@ -877,7 +880,7 @@ class Dispatch:
         Assistant's `notify.send_message`. A phone that is gone is left out;
         a call that fails is said in Home Assistant's log, at most once a
         minute. Never raises."""
-        live = [p for p in phones if self.hass.states.get(p) is not None]
+        live = _reachable(self.hass, phones)
         sent = False
         if live:
             try:
@@ -902,47 +905,22 @@ class Dispatch:
         self._warned_at = now
         _LOGGER.warning(text, *args)
 
-    # ── Settings: the boxes and the phones, one stored table per lock ─────
+    # ── The phones ────────────────────────────────────────────────────────
 
-    def _stored_boxes(self) -> dict[str, tuple[bool, bool]]:
-        stored = self.entry.options.get(CONF_DISPATCH_BOXES)
-        boxes: dict[str, tuple[bool, bool]] = {}
-        for method, pair in (stored.items() if isinstance(stored, dict) else ()):
-            if (method in METHODS and isinstance(pair, (list, tuple)) and len(pair) == 2
-                    and all(isinstance(v, bool) for v in pair)):
-                boxes[method] = (pair[0], pair[1])
-        return boxes
+    def _lock_phones(self) -> list[notify_phones.Phone]:
+        """The home's phones that have this lock ticked, read now."""
+        entry_id = self.entry.entry_id
+        return [p for p in notify_phones.phones(self.hass) if entry_id in p.locks]
 
-    def box(self, method: str) -> tuple[bool, bool]:
-        """(event, phone) of a method, as stored, else the default."""
-        return self._stored_boxes().get(method, BOX_DEFAULT)
+    def _phone_wanted(self, methods: tuple[str, ...]) -> bool:
+        """Whether a phone of this lock wants one of `methods`."""
+        return any(notify_phones.wants_method(p, methods) for p in self._lock_phones())
 
-    def phones(self) -> list[str]:
-        """The notify entities chosen for this lock, read now."""
-        chosen = self.entry.options.get(CONF_NOTIFY_PHONES)
-        return [p for p in chosen if isinstance(p, str)] if isinstance(chosen, list) else []
 
-    @callback
-    def set_box(self, method: str, output: str, on: bool, *, by: str = "") -> None:
-        """Set one box of one method (`output`: `event` or `phone`), and keep
-        it in the lock entry's options: a runtime key, so the write applies
-        and reloads nothing. Only what differs from the default is stored."""
-        if method not in METHODS or output not in (EVENT, PHONE):
-            raise ValueError(f"no such box: {method} {output}")
-        boxes = self._stored_boxes()
-        event_on, phone_on = boxes.get(method, BOX_DEFAULT)
-        pair = (bool(on), phone_on) if output == EVENT else (event_on, bool(on))
-        if pair == (event_on, phone_on):
-            return
-        if pair == BOX_DEFAULT:
-            boxes.pop(method, None)
-        else:
-            boxes[method] = pair
-        options = {k: v for k, v in self.entry.options.items() if k != CONF_DISPATCH_BOXES}
-        if boxes:
-            options[CONF_DISPATCH_BOXES] = {m: list(p) for m, p in boxes.items()}
-        self.hass.config_entries.async_update_entry(self.entry, options=options)
-        self.link.logs("dispatch_box", method=method, output=output, on=bool(on), by=by)
+def _reachable(hass: Any, phones: list[str]) -> list[str]:
+    """The notify entities that exist now: the phones a notification can
+    reach."""
+    return [p for p in phones if hass.states.get(p) is not None]
 
 
 def _with_person(change: FastChange, person: tuple[int | None, str | None]) -> FastChange:

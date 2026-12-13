@@ -46,7 +46,7 @@ from . import clock
 from . import fcm_hub
 from .activity import ActivityCursor, UserNames
 from .credential_names import CredentialNames
-from .lock_name import shown_name
+from .lock_name import retire_dispatch_device, shown_name
 from .link import (
     CredentialError,
     LocklyError,
@@ -65,6 +65,7 @@ from .paddock import (
     async_check_paddock_doors,
     async_forget_paddock,
     async_setup_paddock,
+    async_setup_paddock_list,
     async_unload_paddock,
     is_paddock,
 )
@@ -126,9 +127,11 @@ PLATFORMS: list[Platform] = [
 
 
 def held_back_ready() -> bool:
-    """Whether the held-back features (the Paddock and the GATTspeed Sidecar's
-    card, with their phone flows) may be set up here: only where the development
-    overlay is present and valid (Step G, release admission).
+    """Whether the held-back features (the Paddock's listening, the GATTspeed
+    Sidecar's card, and their phone flows) may be set up here: only where the
+    development overlay is present and valid (Step G, release admission).
+    Without them the Paddock is only the list of the home's phones
+    (`paddock.async_setup_paddock_list`).
 
     Reads what the loader already settled (`overlay.dev_if_ready`): never an
     import, a wait or the marker. `False` also covers "not looked for yet", so
@@ -153,15 +156,14 @@ async def async_held_back_ready(hass: HomeAssistant) -> bool:
 
 
 def _refuse_held_back(entry: LocklyGattspeedConfigEntry) -> None:
-    """End the setup of a Paddock or Sidecar entry that has no overlay to run
-    on: one fixed warning, then a configuration error, which Home Assistant
-    does not retry. The entry and its data stay, so a development install can
-    still set them up; unload and removal are untouched."""
+    """End the setup of a Sidecar entry that has no overlay to run on: one
+    fixed warning, then a configuration error, which Home Assistant does not
+    retry. The entry and its data stay, so a development install can still
+    set it up; unload and removal are untouched."""
     from homeassistant.exceptions import ConfigEntryError  # noqa: PLC0415
 
-    kind = "Paddock" if is_paddock(entry) else "Sidecar"
     _LOGGER.warning("Lockly GATTspeed %s is not available in this installation "
-                    "and was not set up", kind)
+                    "and was not set up", "Sidecar")
     raise ConfigEntryError(translation_domain=DOMAIN, translation_key="not_enabled")
 
 
@@ -179,9 +181,10 @@ async def async_setup_entry(
     await async_logs_ready(hass)
     if is_paddock(entry):
         # The house's phones (`paddock.py`): no lock, no link, no sign-in.
-        # Held back without the overlay: refused before any of it starts.
+        # Without the overlay only the list of phones, for their
+        # notifications: no listening, no platform, no timer.
         if not held_back_ready():
-            _refuse_held_back(entry)
+            return await async_setup_paddock_list(hass, entry)
         return await async_setup_paddock(hass, entry)
     if is_sidecar_entry(entry):
         # A GATTspeed Sidecar's own card (`sidecar_card.py`): no lock, no link.
@@ -425,6 +428,15 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
             # platforms ask; the sensor platform and the publisher read it.
             link.eligibility.start()
             await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+            # The lock's Dispatch device is no longer made: what an earlier
+            # build left of it goes, once the platforms have registered
+            # what they still make. A failure here fails nothing.
+            try:
+                rows, device = retire_dispatch_device(hass, entry, address)
+                if rows or device:
+                    logs("dispatch_device_retired", rows=rows, device=device)
+            except Exception as err:  # noqa: BLE001 - a cleanup never fails the lock
+                logs("dispatch_device_retired", error=type(err).__name__)
             # The Logbook rows that wait for the name of the phone the door's
             # Sidecar heard (Steps N2, W5): fired unnamed at Home Assistant's
             # stop and at unload.

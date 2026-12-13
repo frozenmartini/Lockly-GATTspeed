@@ -814,6 +814,8 @@ async def async_setup_sidecar(hass: HomeAssistant, entry: Any) -> bool:
     for other in hass.config_entries.async_entries(DOMAIN):
         if (is_paddock(other)
                 and getattr(other, "runtime_data", None) is not None
+                # A Paddock that is only the list of phones listens to no feed.
+                and getattr(other.runtime_data, "listener", None) is not None
                 and other.entry_id not in card.feed.paddocks
                 # One that has scheduled its own reload reads this feed then.
                 and not getattr(other.runtime_data, "reload_scheduled", False)

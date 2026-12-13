@@ -23,7 +23,7 @@ from typing import Any
 
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import (
@@ -95,9 +95,9 @@ async def async_apply_app_name(
 
 
 def _devices_to_rename(hass: HomeAssistant, entry: Any, shown: str) -> list[tuple[str, str]]:
-    """(device id, new name) for the lock's device, the Logbook device and the
-    Dispatch device that exist and do not carry the name yet. A device not
-    found is skipped (one not registered yet)."""
+    """(device id, new name) for the lock's device and the Logbook device
+    that exist and do not carry the name yet. A device not found is skipped
+    (one not registered yet)."""
     address = entry.data.get(CONF_ADDRESS)
     if not address:
         return []
@@ -105,7 +105,6 @@ def _devices_to_rename(hass: HomeAssistant, entry: Any, shown: str) -> list[tupl
     wanted = (
         ((DOMAIN, address), shown),
         ((DOMAIN, logbook_device_key(address)), f"{shown} Logbook"),
-        ((DOMAIN, dispatch_device_key(address)), f"{shown} Dispatch"),
     )
     found: list[tuple[str, str]] = []
     for identifier, name in wanted:
@@ -118,7 +117,7 @@ def _devices_to_rename(hass: HomeAssistant, entry: Any, shown: str) -> list[tupl
 def linked_device_info(hass: Any, link: Any, entry_id: str, key: str, model: str) -> DeviceInfo:
     """A second device "via the lock", one card of its own: "<lock> <model>".
 
-    The Logbook device and the Dispatch device are both built here. `key` is
+    The Logbook device is built here. `key` is
     the device's identifier; it is linked to the lock's device by its registry
     id (`via_device`, the identifier form, is deprecated in core 2026.9.3 and
     stops working in 2027.8). The id goes into the constructor: setting a
@@ -138,7 +137,27 @@ def linked_device_info(hass: Any, link: Any, entry_id: str, key: str, model: str
     )
 
 
-def dispatch_device_info(hass: Any, link: Any, entry_id: str) -> DeviceInfo:
-    """The lock's Dispatch device: its own card ("<lock> Dispatch") holding the
-    Dispatch boxes (`linked_device_info`)."""
-    return linked_device_info(hass, link, entry_id, dispatch_device_key(link.address), "Dispatch")
+
+def retire_dispatch_device(hass: Any, entry: Any, address: str) -> tuple[int, bool]:
+    """Remove what is left of the lock's Dispatch device, which is no longer
+    made: the entity registry rows of this entry whose unique id starts with
+    `<address>_dispatch_` (the switches of every method, the development
+    pair, any of a method retired earlier), then the device itself, only
+    when no entity registry row points at it any more. Home Assistant
+    removes every entity of a device that is removed, so a row still on it
+    keeps it. Returns (rows removed, device removed)."""
+    entities = er.async_get(hass)
+    prefix = f"{address}_dispatch_"
+    rows = [row for row in er.async_entries_for_config_entry(entities, entry.entry_id)
+            if str(getattr(row, "unique_id", "")).startswith(prefix)]
+    for row in rows:
+        entities.async_remove(row.entity_id)
+    devices = dr.async_get(hass)
+    device = devices.async_get_device_by_identifier(
+        (DOMAIN, dispatch_device_key(address)), entry.entry_id)
+    if device is None:
+        return len(rows), False
+    if er.async_entries_for_device(entities, device.id, include_disabled_entities=True):
+        return len(rows), False
+    devices.async_remove_device(device.id)
+    return len(rows), True

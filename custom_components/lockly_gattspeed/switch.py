@@ -1,15 +1,9 @@
-"""The lock's switches: the Report Log, and the Dispatch switches.
+"""The lock's switches: the Report Log.
 
 The Report Log is the one switch on the lock's own card. The connection
 manager owns the link and lets go by itself (connection policy § 1, § 2), so
 there is no standing choice to make. No hold switch exists, and nothing
 restores the saved state of one an earlier version left.
-
-The Dispatch switches (rework #69 and #70; owner, 2026-12-04: "two boxes for
-each method, one for event, one for phone notification") sit on the lock's
-Dispatch device: an *Event* and a *Phone* switch for every way the lock can be
-locked or unlocked, Auto Unlock aside, which only the development overlay
-has (release step 1, 2026-12-11).
 """
 
 from __future__ import annotations
@@ -19,19 +13,12 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .activity import METHOD_WORDS, METHODS
 from .const import CONF_REPORT_EPISODE
 from .entity import LocklyEntity
 from .link import LocklyLink
-from .lock_name import dispatch_device_info
 from .models import LocklyGattspeedConfigEntry
-
-DISPATCH_SWITCH_METHODS: tuple[str, ...] = tuple(m for m in METHODS if m != "auto_unlock")
-"""The methods with Dispatch switches on every install: all but Auto Unlock,
-which is development-only; the overlay makes its pair."""
 
 
 async def async_setup_entry(
@@ -53,10 +40,7 @@ async def async_setup_entry(
             controller.attach_platform("switch", async_add_entities)
         return
     data = entry.runtime_data
-    # The Report Log first: the Dispatch device links to the lock's device
-    # only once that device is in the registry (`lock_name.linked_device_info`).
-    async_add_entities([LocklyReportLogSwitch(data.link, entry, data.report),
-                        *dispatch_switches(data.link, entry.entry_id, DISPATCH_SWITCH_METHODS)])
+    async_add_entities([LocklyReportLogSwitch(data.link, entry, data.report)])
     # Then the development overlay's switches on the lock's device, when there
     # is an overlay with them; nothing on any other install. Found at the
     # call: the package imports nothing of this platform.
@@ -125,56 +109,3 @@ class LocklyReportLogSwitch(LocklyEntity, SwitchEntity):
         await self._report.async_stop()
         self.async_write_ha_state()
 
-
-def dispatch_switches(link: Any, entry_id: str, methods: tuple[str, ...]) -> list:
-    """The Event and Phone switch of each method in `methods`, in that order;
-    none when the link has no Dispatch."""
-    if getattr(link, "dispatch", None) is None:
-        return []
-    from .dispatch import BOTH  # noqa: PLC0415 - loaded by the lock's setup
-
-    return [DispatchBoxSwitch(link, entry_id, method, output)
-            for method in methods for output in BOTH]
-
-
-class DispatchBoxSwitch(SwitchEntity):
-    """One box of one method of the lock's Dispatch: its event, or its phone
-    notification. It shows what Dispatch has stored and writes through
-    `Dispatch.set_box`; nothing is restored here, the table is the entry's
-    options. It sits on the lock's Dispatch device, not on the lock's own card
-    (owner, 2026-12-05). The unique id is the one the development overlay
-    gave it, so each switch keeps its entity id and state."""
-
-    _attr_has_entity_name = True
-    _attr_should_poll = False
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, link: Any, entry_id: str, method: str, output: str) -> None:
-        super().__init__()
-        self._link = link
-        self._entry_id = entry_id
-        self.method = method
-        self.output = output
-        # The device is "<lock> Dispatch": the name says only the output (code
-        # review 2026-12-05, finding 7: "Dispatch Dispatch event").
-        self._attr_name = f"{output.capitalize()}: {METHOD_WORDS[method]}"
-        self._attr_unique_id = f"{link.address}_dispatch_{output}_{method}"
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        return dispatch_device_info(getattr(self, "hass", None), self._link, self._entry_id)
-
-    @property
-    def is_on(self) -> bool:
-        from .dispatch import EVENT  # noqa: PLC0415 - loaded by the lock's setup
-
-        event_on, phone_on = self._link.dispatch.box(self.method)
-        return event_on if self.output == EVENT else phone_on
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        self._link.dispatch.set_box(self.method, self.output, True, by="switch")
-        self.async_write_ha_state()
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        self._link.dispatch.set_box(self.method, self.output, False, by="switch")
-        self.async_write_ha_state()

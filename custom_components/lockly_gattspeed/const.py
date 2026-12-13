@@ -269,13 +269,9 @@ the Logbook from setup on after a restart (`logbook_eligibility`). Never
 cleared."""
 
 CONF_NOTIFY_PHONES: Final = "notify_phones"
-"""The lock's Option: the mobile app notify entities Dispatch sends this
-lock's phone notification to (rework #70, `dispatch.py`). Read at each send;
-applies nothing to the link."""
-CONF_DISPATCH_BOXES: Final = "dispatch_boxes"
-"""A runtime key in the lock's options: `{method: [event, phone]}`, the
-Dispatch boxes that differ from the default (`dispatch.Dispatch.set_box`).
-Writing it applies and reloads nothing."""
+"""A lock Option an earlier build wrote: the mobile app notify entities of
+that lock's phone notification. No longer read (the phones are the
+Paddock's, `notify_phones.py`); kept so diagnostics still redacts a leftover."""
 
 CONF_AUTOLOCK_SPOT: Final = "autolock_spot"
 """Options, written by the link, never by the options flow: the auto-lock
@@ -456,10 +452,10 @@ def logbook_device_key(address: str) -> str:
 
 
 def dispatch_device_key(address: str) -> str:
-    """The Dispatch device's identifier: a third device under the same entry,
-    beside the lock's and the Logbook's, so the Dispatch boxes sit on a card
-    of their own and do not crowd the lock's (owner, 2026-12-05). Every lock
-    entry has it: the switch platform puts the Dispatch switches on it."""
+    """The identifier of the lock's Dispatch device, which earlier builds made
+    beside the lock's and the Logbook's for the Dispatch switches. No longer
+    made: the lock's setup removes what is left of it
+    (`lock_name.retire_dispatch_device`)."""
     return f"{address}_dispatch"
 
 
