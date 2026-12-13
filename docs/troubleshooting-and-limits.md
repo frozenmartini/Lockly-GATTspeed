@@ -107,7 +107,7 @@ An ESPHome Bluetooth proxy running a version before 2026.10 can stay busy after 
 
 After a command or a read, GATTspeed [keeps its Bluetooth connection for 60 seconds](how-it-works.md#how-long-it-stays-connected), then lets go of the lock. The lock has only one connection, so expect the Lockly app to be unable to connect during that minute. The reverse also happens: while the Lockly app holds the connection (for example to register a fingerprint), GATTspeed can't hear the lock, for about 3 minutes in that case. A held connection also blocks Apple Home from connecting.
 
-A Secure Link hub connects to the lock to carry out a command from the Lockly app. This takes about 20 seconds, during which other devices couldn't hear the lock.
+A Secure Link WiFi Hub or Secure Link with Matter Support connects to the lock to carry out a command from the Lockly app. This takes about 20 seconds, during which other devices couldn't hear the lock.
 
 Keep your hub and the Lockly app. The hub sends its own notifications to your phone for unlocks only. GATTspeed doesn't communicate with the hub or use those notifications.
 
@@ -205,7 +205,7 @@ The file hides the lock's Bluetooth address and Bluetooth name, master code, loc
 - Describe what happened and what you expected. Give the local time when you saw the problem and include your time zone, since the files use UTC.
 - Give the product name, the model code from the diagnostics download and the firmware version. Say [which family your lock belongs to](user-guide.md#a-supported-lock), newer-command or older-command.
 - Say whether GATTspeed reaches your lock through a built-in adapter, a USB adapter or an ESPHome Bluetooth proxy. Give its approximate distance from the door. Leave out the signal level. This guide gives no signal threshold.
-- Mention whether you also use the Lockly app, an Apple Home hub, a Secure Link or Matter Link hub, or other locks in the same Home Assistant installation.
+- Mention whether you also use the Lockly app, an Apple Home hub, a Secure Link WiFi Hub or Secure Link with Matter Support, or other locks in the same Home Assistant installation.
 - Describe [your lock's settings](settings.md). Say whether you've set up a door contact (the separate sensor that tells Home Assistant if the door is shut) and whether you use the Home Assistant auto-lock, which locks after a delay when the door contact reports the door shut. Say whether Apple Home and Cloud Notifications are on. Include whether you've turned on phone notifications from Dispatch, which sends the automation event and phone notification for a change.
 - Include your versions of Home Assistant and GATTspeed.
 - Read every part of the Report Log and the diagnostics download, then attach them.
@@ -230,7 +230,7 @@ A Lockly Bluetooth hub has its own connection to the lock. GATTspeed ignores the
 
 | Setup or action | What you can expect |
 |---|---|
-| A lock paired to a Secure Link hub (`PGH200`, `PGH220`, `PGH230`) | GATTspeed connects while the hub is idle; setup, locking and unlocking work as usual. |
+| A lock paired to a Secure Link WiFi Hub or Secure Link with Matter Support (`PGH200`, `PGH220`, `PGH230`, `PGH260`) | GATTspeed connects while the hub is idle; setup, locking and unlocking work as usual. |
 | You send a command from the Lockly app through the hub while GATTspeed holds the connection. | The lock takes only one Bluetooth connection at a time. The command may fail or wait. |
 | You unlock at the door while GATTspeed holds the connection and a hub is paired. | The hub may miss the notification to your phone. The hub sends the unlock notification only after GATTspeed lets go (up to 60 seconds after its work); an unlock followed by a lock by hand during that time may never be notified. |
 | You reset the lock to factory settings and add it to its hub again. | The hub keeps its own copy of the master code, and adding the lock again doesn't refresh it, so the hub may stop sending notifications. |

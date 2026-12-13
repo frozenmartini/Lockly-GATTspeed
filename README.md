@@ -11,7 +11,7 @@ Keep your Lockly app for firmware updates and Lockly's own features. If you have
 Look up your lock by name in the [model list](docs/supported-models.md) and check the firmware listed for your model code.
 
 - The **Visage Zeno Series** works with GATTspeed.
-- The **Secure Plus Deadbolt** works with GATTspeed, optionally with a Secure Link hub.
+- The **Secure Plus Deadbolt** works with GATTspeed, optionally with a Secure Link WiFi Hub or Secure Link with Matter Support.
 
 The model list shows each model's status (verified, supported or unsupported).
 
@@ -23,7 +23,7 @@ The model list shows each model's status (verified, supported or unsupported).
 <tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-secure-pro-deadbolt-2025.png" width="120" alt="Secure Pro Deadbolt (2025)"><br>Secure Pro Deadbolt (2025)</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/05-secure-pro-latch-2025.png" width="120" alt="Secure Pro Latch (2025)"><br>Secure Pro Latch (2025)</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01b-vision-zeno.png" width="120" alt="Vision Zeno Series"><br>Vision Zeno Series</td></tr>
 <tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/02-secure-plus-deadbolt.png" width="120" alt="Secure Plus Deadbolt"><br>Secure Plus Deadbolt</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/03-secure-plus-latch.png" width="120" alt="Secure Plus Latch"><br>Secure Plus Latch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/06-vision-elite.png" width="120" alt="Vision Elite"><br>Vision Elite</td></tr>
 <tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/11-model-7s.png" width="120" alt="Model 7S"><br>Model 7S</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/10-model-6s.png" width="120" alt="Model 6S"><br>Model 6S</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/09-touch-pgd7y.png" width="120" alt="Flex Touch"><br>Flex Touch</td></tr>
-<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/12-touch-pgd7a.png" width="120" alt="Access Touch"><br>Access Touch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13a-secure-link-hub.png" width="120" alt="Secure Link Wi-Fi Hub"><br>Secure Link Wi-Fi Hub</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13b-matter-link-hub.png" width="120" alt="Matter Link Hub"><br>Matter Link Hub</td></tr>
+<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/12-touch-pgd7a.png" width="120" alt="Access Touch"><br>Access Touch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13a-secure-link-hub.png" width="120" alt="Secure Link WiFi Hub"><br>Secure Link WiFi Hub</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13b-matter-link-hub.png" width="120" alt="Secure Link with Matter Support"><br>Secure Link with Matter Support</td></tr>
 </table>
 
 </details>
@@ -48,7 +48,7 @@ In [the lock's settings](docs/settings.md#door-contact-sensor), you can choose a
 
 You need [Home Assistant 2026.10 or later](docs/user-guide.md#home-assistant-and-bluetooth), with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts [one Bluetooth connection at a time](docs/how-it-works.md#one-connection-at-a-time). GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
 
-Anyone who can use your Home Assistant can unlock your door. The [security guide](docs/security-and-privacy.md#what-home-assistant-stores) explains what Home Assistant keeps. If you use a Matter Link hub or have a lock paired to an Apple Home hub, check the [limits for your setup](docs/troubleshooting-and-limits.md#hubs-camera-locks-and-apple-home).
+Anyone who can use your Home Assistant can unlock your door. The [security guide](docs/security-and-privacy.md#what-home-assistant-stores) explains what Home Assistant keeps. If you use a Secure Link WiFi Hub or Secure Link with Matter Support or have a lock paired to an Apple Home hub, check the [limits for your setup](docs/troubleshooting-and-limits.md#hubs-camera-locks-and-apple-home).
 
 ## User guide
 

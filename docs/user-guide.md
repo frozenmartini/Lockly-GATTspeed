@@ -40,13 +40,13 @@ Lockly locks fall into two families, **newer-command locks** and **older-command
 | Feature | Newer-command locks | Older-command locks |
 |---|---|---|
 | **Models** | The models in this family are the Visage Zeno Series, Secure Pro Zeno Series, PIN Genie Pro Zeno Series, Vision Zeno Series, Secure Pro Deadbolt (2025) and Secure Pro Latch (2025). | The models in this family are the Secure Plus Deadbolt and Latch codes in the [model list](supported-models.md), Model 7S, Model 6S, Access Touch (also sold as Flex Touch Pro Retrofit), Flex Touch, Access Touch Pro and Vision Elite. |
-| **Wi-Fi of its own** | The Visage Zeno, Secure Pro Zeno, PIN Genie Pro Zeno and both 2025 Secure Pro models have their own Wi-Fi. The Vision Zeno is a camera lock with its own camera hub. | These locks have no Wi-Fi of their own. The model list shows which ones can use a Secure Link or Matter Link hub for Wi-Fi. |
+| **Wi-Fi of its own** | The Visage Zeno, Secure Pro Zeno, PIN Genie Pro Zeno and both 2025 Secure Pro models have their own Wi-Fi. The Vision Zeno is a camera lock with its own camera hub. | These locks have no Wi-Fi of their own. The model list shows which ones can use a Secure Link WiFi Hub or Secure Link with Matter Support for Wi-Fi. |
 | **Cloud Notifications** | GATTspeed offers Cloud Notifications when your Lockly account shows that the lock's Wi-Fi is set up. They are optional. | GATTspeed never offers Cloud Notifications for these locks. It hears changes through the lock's own Bluetooth broadcast. |
 | **Apple Home** | Only the Visage Zeno, Secure Pro Zeno, PIN Genie Pro Zeno and Vision Zeno support Apple Home. | These locks do not support Apple Home. |
 | **Who the lock names in its log** | The lock identifies people by name from your Lockly account. | The lock identifies the PIN, fingerprint, eBadge or card by the label you gave it in the Lockly app. |
 | **Before a command** | GATTspeed can send the command without an extra step. | Except on the Vision Elite, GATTspeed first reads the lock's status once per connection to get a one-time value that each command needs. |
 | **Firmware** | GATTspeed supports any firmware version. | Most models require a minimum firmware version, and one latch also has a maximum. The model list gives the limits for each model. If your lock's firmware falls outside its range, GATTspeed refuses the lock during setup. |
-| **Hub** | These locks use no Secure Link or Matter Link hub. | A Secure Link or Matter Link hub is optional for the Secure Plus, Model 7S, Model 6S and Access Touch Pro. The Access Touch and Flex Touch do not support a hub. |
+| **Hub** | These locks use no Secure Link WiFi Hub or Secure Link with Matter Support. | A Secure Link WiFi Hub or Secure Link with Matter Support is optional for every lock in this family except the Vision Elite, which has its own camera hub. |
 
 [How your lock works with Home Assistant](how-it-works.md#how-your-lock-works-with-home-assistant) explains how GATTspeed works with each family. To learn how Home Assistant hears about a change the lock made on its own, see [How Home Assistant hears changes](how-it-works.md#how-home-assistant-hears-changes-the-feeds).
 
@@ -56,7 +56,7 @@ You can look up every supported model code, its supported firmware and its statu
 
 The model list gives each model's status. If a model in the list fails, that's a bug, so please report it. The most useful thing you can send is a diagnostics download or a Report Log attached to an issue. [Reporting a problem](troubleshooting-and-limits.md#reporting-a-problem) explains how. GATTspeed can send only the commands on its fixed list, as [Security and privacy](security-and-privacy.md) explains.
 
-- The **Secure Link Wi-Fi hubs** (`PGH200`, `PGH220`, `PGH230`) work alongside GATTspeed. GATTspeed never communicates with a hub or uses the hub's own notifications.
+- The **Secure Link WiFi Hub and Secure Link with Matter Support** (`PGH200`, `PGH220`, `PGH230`, `PGH260`) work alongside GATTspeed. GATTspeed never communicates with a hub or uses the hub's own notifications.
 
 GATTspeed supports only the locks in the model list. A lock never appears in the list of locks you can add unless its Bluetooth name starts with `PGK`, `PGD` or `LOCKLY` followed by a series code. If the lock appears but GATTspeed doesn't recognize its type, setup stops. [If setup stops](install-and-setup.md#if-setup-stops) explains what you'll see.
 

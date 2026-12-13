@@ -62,7 +62,7 @@ GATTspeed sends nothing else to Lockly. It never sends a command, bolt state, ac
 
 GATTspeed never sends your password itself. It receives the master code and house code from Lockly and never sends either code back. It uses the lock's identifier in two places. The identifier tells Lockly which lock an account request is about and serves as the name of the lock's notification channel.
 
-Your lock, the Lockly app and a Secure Link hub can each communicate independently of GATTspeed. A lock with Wi-Fi reports its own changes to Lockly's server. If your phone has the Lockly app and Bluetooth is on, the app uploads the lock's activity log to Lockly. A Secure Link hub relays commands from the app. GATTspeed does none of these things and [uses no hub](user-guide.md#what-you-need).
+Your lock, the Lockly app and a Secure Link WiFi Hub or Secure Link with Matter Support can each communicate independently of GATTspeed. A lock with Wi-Fi reports its own changes to Lockly's server. If your phone has the Lockly app and Bluetooth is on, the app uploads the lock's activity log to Lockly. A Secure Link WiFi Hub or Secure Link with Matter Support relays commands from the app. GATTspeed does none of these things and [uses no hub](user-guide.md#what-you-need).
 
 ## How Lockly GATTspeed talks to Lockly
 

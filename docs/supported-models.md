@@ -120,7 +120,7 @@ older activity log, which takes a single request to read. Check the firmware bes
 | **Model code** | `PGD728` (firmware 1.09.38 or later)<br>`PGD728F` (firmware 1.01.51 or later)<br>`PGD728FN` (firmware 1.01.51 or later)<br>`PGD728N` (firmware 1.09.38 or later)<br>`PGD728FNP` (firmware 1.01.51 or later)<br>`PGD728FNPU` (firmware 1.00.01 or later)<br>`PGD728FNC` (any firmware version)<br>`PGD728FNG3` (any firmware version) |
 | **Status** | Verified |
 | **Battery reading** | Estimates the AA battery level from the voltage the lock reports. |
-| **How the Lockly app connects** | A Secure Link hub lets you use the app away from home. Without one, the app uses Bluetooth only. |
+| **How the Lockly app connects** | A Secure Link WiFi Hub or Secure Link with Matter Support lets you use the app away from home. Without one, the app uses Bluetooth only. |
 
 ### Lockly Secure Plus Latch
 
@@ -131,7 +131,7 @@ older activity log, which takes a single request to read. Check the firmware bes
 | **Model code** | `PGD628F` (firmware 4.03.01 or later, below 8.00.00)<br>`PGD628` (firmware 1.00.92 or later)<br>`PGD628A` (firmware 1.00.92 or later)<br>`PGD628FN` (firmware 0.00.14 or later)<br>`PGD628FC` (firmware 0.00.21 or later)<br>`PGD628FNC` (any firmware version) |
 | **Status** | Verified |
 | **Battery reading** | Estimates the AA battery level from the voltage the lock reports. |
-| **How the Lockly app connects** | A Secure Link hub lets you use the app away from home. Without one, the app uses Bluetooth only. |
+| **How the Lockly app connects** | A Secure Link WiFi Hub or Secure Link with Matter Support lets you use the app away from home. Without one, the app uses Bluetooth only. |
 
 ### Lockly Vision Elite
 
@@ -153,7 +153,7 @@ older activity log, which takes a single request to read. Check the firmware bes
 | **Model code** | `PGD7S` (firmware 1.09.38 or later) |
 | **Status** | Supported |
 | **Battery reading** | Estimates the AA battery level from the voltage the lock reports. |
-| **How the Lockly app connects** | A Secure Link hub lets you use the app away from home. Without one, the app uses Bluetooth only. |
+| **How the Lockly app connects** | A Secure Link WiFi Hub or Secure Link with Matter Support lets you use the app away from home. Without one, the app uses Bluetooth only. |
 
 ### Lockly Model 6S
 
@@ -164,7 +164,7 @@ older activity log, which takes a single request to read. Check the firmware bes
 | **Model code** | `PGD6S` (firmware 1.00.92 or later) |
 | **Status** | Supported |
 | **Battery reading** | Estimates the AA battery level from the voltage the lock reports. |
-| **How the Lockly app connects** | A Secure Link hub lets you use the app away from home. Without one, the app uses Bluetooth only. |
+| **How the Lockly app connects** | A Secure Link WiFi Hub or Secure Link with Matter Support lets you use the app away from home. Without one, the app uses Bluetooth only. |
 
 ## Touch locks
 
@@ -183,7 +183,7 @@ in the box.
 | **Firmware** | Any firmware version |
 | **Status** | Supported |
 | **Battery reading** | Estimates the AA battery level from the voltage the lock reports. |
-| **How the Lockly app connects** | A Secure Link hub lets you use the app away from home. Without one, the app uses Bluetooth only. |
+| **How the Lockly app connects** | A Secure Link WiFi Hub or Secure Link with Matter Support lets you use the app away from home. Without one, the app uses Bluetooth only. |
 
 ### Lockly Access Touch
 
@@ -196,32 +196,32 @@ in the box.
 | **Firmware** | Any firmware version |
 | **Status** | Supported |
 | **Battery reading** | Estimates the AA battery level from the voltage the lock reports. |
-| **How the Lockly app connects** | A Secure Link hub lets you use the app away from home. Without one, the app uses Bluetooth only. |
+| **How the Lockly app connects** | A Secure Link WiFi Hub or Secure Link with Matter Support lets you use the app away from home. Without one, the app uses Bluetooth only. |
 
 ## If you have a Lockly hub
 
 An older-command lock can use a Lockly hub, except the Vision Elite, which comes with its own camera hub.
 
-### Lockly Secure Link Wi-Fi Hub
+### Lockly Secure Link WiFi Hub
 
-<img src="../protected-assets/drawings/13a-secure-link-hub.png" width="240" alt="Lockly Secure Link Wi-Fi Hub">
+<img src="../protected-assets/drawings/13a-secure-link-hub.png" width="240" alt="Lockly Secure Link WiFi Hub">
 
 | | |
 |---|---|
 | **Model code** | `PGH200` · `PGH220` · `PGH230` |
 | **Status** | Verified |
 
-### Lockly Matter Link Hub
+### Lockly Secure Link with Matter Support
 
-<img src="../protected-assets/drawings/13b-matter-link-hub.png" width="240" alt="Lockly Matter Link Hub">
+<img src="../protected-assets/drawings/13b-matter-link-hub.png" width="240" alt="Lockly Secure Link with Matter Support">
 
 | | |
 |---|---|
 | **Model code** | `PGH260` |
 | **Status** | Supported |
 
-You can leave the lock paired to either hub in the Lockly app. Lockly's site now sells the Matter
-Link Hub under the Secure Link name, so check the model code on the hub.
+You can leave the lock paired to either hub in the Lockly app. Both hubs carry the Secure Link name,
+so check the model code on the hub.
 GATTspeed sets up, locks and unlocks the lock directly over Bluetooth. It hears changes through
 the lock's Bluetooth broadcast. The hub keeps working with the Lockly app. GATTspeed never
 communicates with the hub or uses its notifications.
