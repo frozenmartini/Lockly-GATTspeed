@@ -17,7 +17,7 @@
       },
       "paddock": {
         "title": "Lockly GATTspeed Paddock",
-        "description": "The Paddock is the list of your household's phones. A phone on the list can get a notification when a door is locked or unlocked. There is one Paddock per home. After this, add each phone with **Add phone** on the Paddock's row."
+        "description": "The Paddock is the list of your household's phones. A phone on the list can get a notification when a door is locked or unlocked. There is one Paddock per home. After this, add each phone with **Add phone notifications** on the Paddock's row."
       },
       "lock": {
         "title": "Choose a lock",
@@ -75,7 +75,7 @@
       "reauth_successful": "The lock's codes were updated.",
       "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy that can make connections, and this integration talks to the lock directly over Bluetooth. Add either a built-in or USB adapter -- in a container or Docker install it has to be passed through to Home Assistant -- or an ESPHome Bluetooth proxy placed near the lock.",
-      "paddock_exists": "This home already has a Lockly GATTspeed Paddock. Add phones with **Add phone** on its row.",
+      "paddock_exists": "This home already has a Lockly GATTspeed Paddock. Add phones with **Add phone notifications** on its row.",
       "already_in_progress": "The Lockly GATTspeed Paddock is already being set up.",
       "no_sidecars": "No GATTspeed Sidecar without a card was found. Flash the GATTspeed Sidecar firmware onto an ESP32 and add it to Home Assistant's ESPHome integration first.",
       "not_enabled": "This feature is not available in this installation."
@@ -415,7 +415,7 @@
     "phone": {
       "entry_type": "Phone",
       "initiate_flow": {
-        "user": "Add phone"
+        "user": "Add phone notifications"
       },
       "step": {
         "user": {
