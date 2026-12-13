@@ -4,6 +4,12 @@
 
 <h1 align="center">Lockly GATTspeed</h1>
 
+<p align="center">
+  <a href="https://analytics.home-assistant.io/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json&amp;query=%24.lockly_gattspeed.total&amp;label=installs&amp;logo=home-assistant&amp;color=41BDF5" alt="Installs"></a>
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5" alt="Home Assistant 2026.10 or later">
+  <img src="https://img.shields.io/badge/source%20code-MIT-green" alt="Source code: MIT">
+</p>
+
 Lockly GATTspeed is a Home Assistant integration that lets you lock and unlock your Lockly lock **directly over Bluetooth**, even when your internet is down. GATTspeed uses Lockly's servers only to sign in, get your lock's codes and people's names, and receive optional Cloud Notifications. On older-command locks, the names are the labels for PINs, fingerprints, eBadges and cards in the Lockly app.
 
 Keep your Lockly app for firmware updates and Lockly's own features. If you have a hub, keep it too so you can still use the app away from home.

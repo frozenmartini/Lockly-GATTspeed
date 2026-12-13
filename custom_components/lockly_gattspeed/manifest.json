@@ -27,6 +27,7 @@
     { "local_name": "LOCKLY9A*", "connectable": true },
     { "local_name": "LOCKLYPB*", "connectable": true }
   ],
+  "categories": ["security_safety.locks_access"],
   "codeowners": [
     "@frozenmartini"
   ],
