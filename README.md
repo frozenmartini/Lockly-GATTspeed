@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://analytics.home-assistant.io/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json&amp;query=%24.lockly_gattspeed.total&amp;label=installs&amp;logo=home-assistant&amp;color=41BDF5" alt="Installs"></a>
-  <img src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-41BDF5" alt="Home Assistant 2026.10 or later">
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.11%2B-41BDF5" alt="Home Assistant 2026.11 or later">
   <img src="https://img.shields.io/badge/source%20code-MIT-green" alt="Source code: MIT">
 </p>
 
@@ -42,9 +42,11 @@ The model list shows each model's status (verified, supported or unsupported).
 
 Use the lock entity to lock or unlock the door and see the bolt's state. The other entities show the battery level, whether GATTspeed is connected and which Bluetooth radio carried the last command. The **Report Log** switch records a file you can send with a problem report.
 
-A feed tells Home Assistant about a change it didn't make. Depending on your lock and setup, the feed can be the door sensor, the Apple Home broadcast, the Bluetooth broadcast or Cloud Notifications. If your lock supports Cloud Notifications and you've set up its Wi-Fi in the Lockly app, GATTspeed can hear changes from the **Lockly Cloud Notification Server**.
+A feed tells Home Assistant about a change it didn’t make. On older-command locks, updates come from the lock’s Bluetooth broadcast. On newer-command locks, a door sensor or an Apple Home broadcast can prompt GATTspeed to read the lock. If your lock has its own Wi-Fi, you can also turn on **Receive cloud updates** under **Cloud feed** to receive notifications from the **Lockly Cloud Notification Server**.
 
-Once your lock qualifies for a Logbook through one of these feeds, you can see how the door was locked or unlocked and who used it when a name is available. With a Logbook, your automations can also listen for `lockly_gattspeed_event` when someone locks or unlocks the door.
+With a feed, you can use **Lockly Dispatch Automation** to run an automation when someone locks or unlocks. Choose the lock and, if you like, a name or a method such as **PIN pad**.
+
+The Logbook records lock activity, like the **Log** tab in the Lockly app. You can import names from Lockly or choose your own in Home Assistant. Automations using Dispatch keep working with the Logbook off.
 
 In the lock's settings, you can choose a door contact, a separate sensor on your door, and set how long the Home Assistant auto-lock waits after the door shuts.
 
@@ -56,7 +58,7 @@ In the lock's settings, you can choose a door contact, a separate sensor on your
 
 ## Before you rely on it
 
-You need Home Assistant 2026.10 or later, with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts one Bluetooth connection at a time. GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
+You need Home Assistant 2026.11 or later, with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts one Bluetooth connection at a time. GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
 
 Anyone who can use your Home Assistant can unlock your door. The security guide explains what Home Assistant keeps. If you use a Secure Link WiFi Hub or Secure Link with Matter Support or have a lock paired to an Apple Home hub, see *Troubleshooting and limits* in the user guide.
 
@@ -68,7 +70,7 @@ Anyone who can use your Home Assistant can unlock your door. The security guide 
 - [How it works](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/how-it-works.md) explains how GATTspeed connects and hears about changes at the door.
 - [Using the lock](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/using-the-lock.md) explains the lock's states, entities and messages.
 - [The lock's settings](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/settings.md) covers the door contact, timers, Apple Home and notifications.
-- [Automations and several locks](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/automations.md) shows how to use a lock event in an automation and how to tell your locks apart.
+- [Automations and several locks](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/automations.md) shows how to set up **Lockly Dispatch Automation**, check who last used a lock and choose one lock among several.
 - [Security and privacy](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/security-and-privacy.md) explains how GATTspeed protects commands and what it sends to Lockly.
 - [Troubleshooting and limits](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/troubleshooting-and-limits.md) explains notices, how to report a problem and the limits.
 
