@@ -18,25 +18,14 @@ Keep your Lockly app for firmware updates and Lockly's own features. If you have
 
 ## Will it work with my lock?
 
-Look up your lock by name in the [model list](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md) and check the firmware listed for your model code.
+GATTspeed works with the 13 Lockly locks and 2 hubs below. **Verified** means GATTspeed has been confirmed working on that model. **Supported** means GATTspeed is built for that model, and setup, locking and unlocking should work.
 
-- The **Visage Zeno Series** works with GATTspeed.
-- The **Secure Plus Deadbolt** works with GATTspeed, optionally with a Secure Link WiFi Hub or Secure Link with Matter Support.
+<a href="https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup.svg" alt="Lockly locks and hubs that work with GATTspeed. Verified: Visage Zeno Series, PIN Genie Pro Zeno Series, Secure Plus Deadbolt, Secure Plus Latch and Secure Link WiFi Hub. Supported: Secure Pro Zeno Series, Secure Pro Deadbolt (2025), Secure Pro Latch (2025), Vision Zeno Series, Vision Elite, Model 7S, Model 6S, Flex Touch, Access Touch and Secure Link with Matter Support."></a>
 
-The model list shows each model's status (verified, supported or unsupported).
+**Locks:** Visage Zeno Series · PIN Genie Pro Zeno Series · Secure Plus Deadbolt · Secure Plus Latch · Secure Pro Zeno Series · Secure Pro Deadbolt (2025) · Secure Pro Latch (2025) · Vision Zeno Series · Vision Elite · Model 7S · Model 6S · Flex Touch · Access Touch<br>
+**Hubs:** Secure Link WiFi Hub · Secure Link with Matter Support
 
-<details>
-<summary>Show the supported locks and hubs</summary>
-
-<table>
-<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01a-visage-zeno.png" width="120" alt="Visage Zeno Series"><br>Visage Zeno Series</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/08-secure-pro-zeno.png" width="120" alt="Secure Pro Zeno Series"><br>Secure Pro Zeno Series</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/07-pin-genie-pro-zeno.png" width="120" alt="PIN Genie Pro Zeno Series"><br>PIN Genie Pro Zeno Series</td></tr>
-<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-secure-pro-deadbolt-2025.png" width="120" alt="Secure Pro Deadbolt (2025)"><br>Secure Pro Deadbolt (2025)</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/05-secure-pro-latch-2025.png" width="120" alt="Secure Pro Latch (2025)"><br>Secure Pro Latch (2025)</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01b-vision-zeno.png" width="120" alt="Vision Zeno Series"><br>Vision Zeno Series</td></tr>
-<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/02-secure-plus-deadbolt.png" width="120" alt="Secure Plus Deadbolt"><br>Secure Plus Deadbolt</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/03-secure-plus-latch.png" width="120" alt="Secure Plus Latch"><br>Secure Plus Latch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/06-vision-elite.png" width="120" alt="Vision Elite"><br>Vision Elite</td></tr>
-<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/11-model-7s.png" width="120" alt="Model 7S"><br>Model 7S</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/10-model-6s.png" width="120" alt="Model 6S"><br>Model 6S</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/09-touch-pgd7y.png" width="120" alt="Flex Touch"><br>Flex Touch</td></tr>
-<tr><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/12-touch-pgd7a.png" width="120" alt="Access Touch"><br>Access Touch</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13a-secure-link-hub.png" width="120" alt="Secure Link WiFi Hub"><br>Secure Link WiFi Hub</td><td align="center" width="33%"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/13b-matter-link-hub.png" width="120" alt="Secure Link with Matter Support"><br>Secure Link with Matter Support</td></tr>
-</table>
-
-</details>
+Find your lock by name in the [model list](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md) to check its model code and, for older-command locks, the firmware it needs. Some boxes carry a different name, and the model list says where to look.
 
 ## What you get in Home Assistant
 
