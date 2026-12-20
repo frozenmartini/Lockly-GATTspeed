@@ -18,14 +18,18 @@ Keep your Lockly app for firmware updates and Lockly's own features. If you have
 
 ## Will it work with my lock?
 
-GATTspeed works with the 13 Lockly locks and 2 hubs below. **Verified** means GATTspeed has been confirmed working on that model. **Supported** means GATTspeed is built for that model, and setup, locking and unlocking should work.
+GATTspeed works with these Lockly locks and hubs. Find your model code and firmware in [Supported models](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md).
 
-<a href="https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md"><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup.svg" alt="Lockly locks and hubs that work with GATTspeed. Verified: Visage Zeno Series, PIN Genie Pro Zeno Series, Secure Plus Deadbolt, Secure Plus Latch and Secure Link WiFi Hub. Supported: Secure Pro Zeno Series, Secure Pro Deadbolt (2025), Secure Pro Latch (2025), Vision Zeno Series, Vision Elite, Model 7S, Model 6S, Flex Touch, Access Touch and Secure Link with Matter Support."></a>
-
-**Locks:** Visage Zeno Series · PIN Genie Pro Zeno Series · Secure Plus Deadbolt · Secure Plus Latch · Secure Pro Zeno Series · Secure Pro Deadbolt (2025) · Secure Pro Latch (2025) · Vision Zeno Series · Vision Elite · Model 7S · Model 6S · Flex Touch · Access Touch<br>
-**Hubs:** Secure Link WiFi Hub · Secure Link with Matter Support
-
-Find your lock by name in the [model list](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md) to check its model code and, for older-command locks, the firmware it needs. Some boxes carry a different name, and the model list says where to look.
+<div align="center">
+  <a href="https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md">
+  <picture>
+    <source media="(min-width:626px) and (prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup-wide-dark.svg">
+    <source media="(min-width:626px)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup-wide-light.svg">
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup-dark.svg">
+    <img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup-light.svg" alt="Lockly locks and hubs that work with GATTspeed. Verified: Visage Zeno Series, PIN Genie Pro Zeno Series, Secure Plus Deadbolt, Secure Plus Latch and Secure Link WiFi Hub. Supported: Secure Pro Zeno Series, Secure Pro Deadbolt (2025), Secure Pro Latch (2025), Vision Zeno Series, Vision Elite, Model 7S, Model 6S, Flex Touch, Access Touch and Secure Link with Matter Support.">
+  </picture>
+  </a>
+</div>
 
 ## What you get in Home Assistant
 
