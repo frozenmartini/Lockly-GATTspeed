@@ -219,9 +219,12 @@ ALARM_WHEN: dict[str, tuple[str, frozenset[Any]]] = {
     # that failed; a push that would not decrypt.
     "fcm_register": ("result", frozenset({"failed"})),
     "fcm_push": ("decrypt", frozenset({"failed"})),
-    # Rework #84: the heartbeat did not start (no per-advertisement callback,
-    # or Bluetooth not set up).
+    # Rework #84: the heartbeat did not start (Bluetooth would not register
+    # the per-advertisement callback: not set up).
     "beat_source": ("source", frozenset({"none"})),
+    # Rework #108 (review r108, finding 9): a names sync's update of another
+    # lock raised; the sync went on without it.
+    "names_sync_skipped": ("reason", frozenset({"failed"})),
 }
 """event -> (field, values): an error only when the field has one of these
 values. The hardware auto-lock watch's failed reads, a
@@ -234,12 +237,17 @@ would not decrypt, and a heartbeat that did not start (owner, 2026-10-09:
 "Make it alarm on every error"). One field per event: every error value
 found so far is told by one field."""
 
-ALARM_NOT_WHEN: dict[str, tuple[str, frozenset[str]]] = {
+ALARM_NOT_WHEN: dict[str, tuple[str, frozenset[Any]]] = {
     "connect_failed": ("reason", frozenset({"stopping"})),
+    # The setup's reconcile of the lock's Lock and Logbook subentries: an
+    # error when its registry moves raised, which the record says with an
+    # `error` field; without one it is the ordinary record of what moved.
+    "lock_components_reconciled": ("error", frozenset({None})),
 }
-"""event -> (field, values): an error except when the field has one of these.
-A connect that failed because the link is unloading is the ordinary end of a
-reload, not an error (the watcher's rule, kept)."""
+"""event -> (field, values): an error except when the field has one of these
+(None: the record has no such field). A connect that failed because the link
+is unloading is the ordinary end of a reload, not an error (the watcher's
+rule, kept)."""
 
 SIGN_IN_JOURNALS = frozenset({"cloud-enrolment", "cloud-names"})
 SIGN_IN_ALARMS = frozenset({"failed", "rejected", "unavailable"})

@@ -399,8 +399,7 @@ class FcmMixin:
         watch = self._fcm_watch
         if watch is None:
             return None
-        caps = self.caps
-        if caps is not None and not caps.supports_82_cmd:
+        if self.older_command:
             # An older lock's notifications are dropped by design (`fcm_hub`).
             return None
         try:

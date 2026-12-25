@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -50,26 +51,24 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentryFlow,
-    OptionsFlow,
     SubentryFlowResult,
 )
 from homeassistant.const import CONF_ADDRESS, CONF_EMAIL, CONF_NAME, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.data_entry_flow import UnknownHandler
+from homeassistant import data_entry_flow as flow
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import selector
 
 from .cloud import (
-    CREDENTIAL_KINDS,
     STEP_LOGIN,
     CloudAuthError,
     CloudError,
     CloudKeysUnavailable,
     CloudLock,
     CloudUserName,
+    LockMembership,
     async_fetch_account,
-    async_fetch_account_with_token,
-    async_login_hashed,
     cloud_available,
     sha256_hex,
     shared_names,
@@ -85,19 +84,24 @@ from .paddock import (
 )
 from . import notify_phones
 from .automation_feed import NO_NAME, listed, tracker_entity_id, who_options
-from .sidecar_card import is_sidecar_entry
+from .sidecar_card import SUBENTRY_BOARD, is_old_sidecar_card, is_sidecar_entry
 from .sidecar_config_flow import (
     SUBENTRY_SIDECAR_PHONE,
+    SidecarBoardFlow,
     SidecarPhoneFlow,
     SidecarSetupMixin,
     _async_enabled,
     _enabled,
 )
 from .const import (
+    APPLE_HOME_DETECTED,
+    APPLE_HOME_SHOWN_CHOICES,
     AUTOLOCK_CHOICES,
     AUTOLOCK_OFF,
+    CONF_APPLE_HOME_SHOWN,
     CONF_APP_NAME,
     CONF_AUTOLOCK_DELAY,
+    CONF_LOGBOOK,
     CONF_PUSH,
     CONF_DOOR_CONTACT,
     DOOR_CONTACT_DEVICE_CLASSES,
@@ -111,26 +115,37 @@ from .const import (
     CONF_CREDENTIAL_NAMES,
     CONF_USER_NAMES,
     CONF_WIFI_SET_UP,
+    DEFAULT_LOGBOOK,
     DEFAULT_PUSH,
     DOMAIN,
     LOCAL_NAME_PREFIXES,
+    LOCK_SETTINGS,
+    LOGBOOK_SETTINGS,
+    SUBENTRY_LOCK_COMPONENT,
     autolock_seconds,
 )
 from .credential_names import credential_rows
-from .lock_name import async_apply_app_name, automatic_title, shown_name
+from . import summary_picture
+from . import name_rename, names_sync
+from .link_activity import names_by_credential_now
+from .lock_name import automatic_title, shown_name
 from .account import (
     account_key,
-    async_reject_login,
     async_share_login,
     async_store_login,
     facts_changes,
     lock_facts,
     stored_login,
 )
+from .account_signin import (
+    AccountMismatch, AccountStorageError, SignInChanged, account_storage_pending, accounts,
+    active_accounts, async_finish_on_cancel, async_reject_saved_login, async_sign_in,
+    lock_id, login_revision,
+)
 from .link import CredentialError, LocklyError, LocklyLink, UnsupportedModel
 from .logs import Logs, async_logs_ready
 from .proto import Creds, ProtoError
-from .token_cache import LoginRejected, NoStoredLogin, async_drop_account_token
+from .token_cache import async_drop_account_token, session_record
 from . import fcm_hub
 from .proto.crypto import check_master_code
 
@@ -139,6 +154,7 @@ _LOGGER = logging.getLogger(__name__)
 MIN_UUID_BYTES = 12
 """`derive_key` reads `uuid[8..11]` and `uuid[0:4]`. Below twelve bytes there
 is no key to build, and the failure downstream is opaque."""
+CONF_REMEMBER_LOGIN = "remember_login"
 
 
 async def _async_flow_logs(hass: HomeAssistant, journal: str,
@@ -160,6 +176,7 @@ async def _async_log_login_shared(hass: HomeAssistant, address: str | None,
     Its own short logs file, as for a changed route. A count only: never the
     email, the hash or any lock's identity.
     """
+
     if siblings is None:
         return
     logs = await _async_flow_logs(hass, "cloud-enrolment", address)
@@ -213,6 +230,13 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         # (email, password SHA-256 hex) from a sign-in that worked. The typed
         # password itself is dropped as soon as it is hashed.
         self._cloud_login: tuple[str, str] | None = None
+        self._cloud_token: str | None = None
+        self._membership: LockMembership | None = None
+        self._cloud_revision: int | None = None
+        self._previous_account: tuple[str | None, int] | None = None
+        self._remember_login = False
+        self._cloud_managed = False
+        self._pending_account: dict[str, Any] | None = None
         self._siblings_shared: int | None = None
         """Set by `_finish` when a sign-in was passed to the account's other
         locks: how many were updated. None when there was no login."""
@@ -283,8 +307,9 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         The Paddock is optional (owner, 2026-09-25: offering it at the first
         setup "make it seems like its not optional"). So the first setup adds
         a lock, and the choice appears only in a home that already has one and
-        no Paddock yet. A Sidecar is offered while a board with the Sidecar
-        firmware has no card yet.
+        no Paddock yet. The Sidecar card is offered while the house has none
+        and a board with the Sidecar firmware is about: it is created with
+        that board, and the next is added with **Add Sidecar** on it.
 
         The Paddock is offered on every install: without the development
         overlay it is the list of the home's phones, for their notifications.
@@ -301,7 +326,8 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         # Awaited every time, before the boards are asked: this primes the
         # loader. Held back without the overlay: no Sidecar, whatever boards
         # are about.
-        if await _async_enabled(self.hass) and self._new_sidecars():
+        if (await _async_enabled(self.hass) and not self._sidecar_exists()
+                and self._new_sidecars()):
             options.append("sidecar")
         if options == ["lock"]:
             return await self.async_step_lock(user_input)
@@ -363,14 +389,7 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
     async def async_step_cloud(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Sign in, read the account's locks and people, and keep the login.
-
-        The typed password is hashed at once and never stored or logged. The
-        entry keeps the email and that SHA-256 hash (`CONF_PASSWORD_HASH`) --
-        what the app itself keeps to renew its token -- so later name updates
-        need no form. Also kept: the three values the BLE path needs, which do
-        not expire.
-        """
+        """Sign in and read the account's locks and people for setup."""
         if not cloud_available():
             # No RSA key material in this build. There is no second route to
             # fall back to any more, so say so plainly rather than show a form
@@ -380,16 +399,31 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip()
+            manager = accounts(self.hass)
+            try:
+                await manager.async_load()
+            except AccountStorageError:
+                return self._show_cloud({"base": "account_storage"})
+            key = account_key(email)
+            self._cloud_revision = manager.revision(key)
+            if self.source == SOURCE_REAUTH:
+                old_key = manager.key_for(self._get_reauth_entry())
+                self._previous_account = (old_key, manager.revision(old_key))
+            self._remember_login = bool(user_input.get(CONF_REMEMBER_LOGIN, False))
+            self._cloud_token = None
+            self._membership = None
+            password_hash = sha256_hex(user_input[CONF_PASSWORD])
+            del user_input
             # A logs file for the one network round trip in this integration.
             # Counts and outcomes only -- never the address, never the
             # password, never a code that comes back.
             logs = await _async_flow_logs(self.hass, "cloud-enrolment", self._address)
             outcome = "no attempt"
-            password_hash = sha256_hex(user_input[CONF_PASSWORD])
             try:
                 logs("signin_attempt", account_chars=len(email))
                 locks = await async_fetch_account(
-                    async_get_clientsession(self.hass), email, password_hash
+                    async_get_clientsession(self.hass), email, password_hash,
+                    on_verified=self._set_cloud_proof,
                 )
             except CloudKeysUnavailable as err:
                 # Guarded at the top of this step, so arriving here means the
@@ -446,6 +480,10 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
                 await logs.async_close(outcome=outcome)
 
         return self._show_cloud(errors)
+
+    def _set_cloud_proof(self, token: str, membership: LockMembership) -> None:
+        self._cloud_token = token
+        self._membership = membership
 
     def _house_property(self) -> int | None:
         """The house's Lockly home: the `CONF_PROPERTY_ID` of the first lock
@@ -516,11 +554,12 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         with no other lock left to choose -- the same two-copies trap
         `_show_pick_lock` already closes.
         """
+        fields = {vol.Required(CONF_EMAIL): str, vol.Required(CONF_PASSWORD): str}
+        if self.source != SOURCE_REAUTH:
+            fields[vol.Optional(CONF_REMEMBER_LOGIN, default=False)] = bool
         return self.async_show_form(
             step_id="cloud",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_EMAIL): str, vol.Required(CONF_PASSWORD): str}
-            ),
+            data_schema=vol.Schema(fields),
             errors=errors or {},
             description_placeholders={"name": self._ble_name or self._address or ""},
         )
@@ -639,22 +678,110 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
             errors["base"] = "cannot_connect"
             return await self._async_cloud_failed(errors)
         if self.source == SOURCE_REAUTH:
+            return await async_finish_on_cancel(self._async_finish_cloud_lock(
+                creds, model, self._get_reauth_entry(),
+            ))
+        return await self._async_finish_cloud_lock(creds, model)
+
+    async def _async_finish_cloud_lock(
+        self, creds: Creds, model: str, reauth: Any = None,
+    ) -> ConfigFlowResult:
+        left_key = left_email = left_channel = left_token = None
+        if reauth is not None:
             await self._async_log_facts_changes(
-                facts_changes(self._get_reauth_entry().data, self._cloud_facts))
+                facts_changes(reauth.data, self._cloud_facts))
+        if self._cloud_login and self._cloud_revision is not None:
+            manager = accounts(self.hass)
+            email, password_hash = self._cloud_login
+            key = account_key(email)
+            old_key = manager.key_for(reauth) if reauth is not None else None
+            old_email = (manager.email(old_key) or reauth.data.get(CONF_EMAIL)
+                         if reauth is not None else None)
+            old_session = manager.session(old_key)
+            old_uuid = reauth.data.get(CONF_LOCK_UUID) if reauth is not None else None
+            remember = self._remember_login if reauth is None and key not in manager.records else None
+            membership = self._membership
+            apply_args = dict(
+                email=email, password_hash=password_hash,
+                verified=list(membership.ids if membership is not None
+                              else (item.uuid_hex for item in self._cloud_locks)),
+                revision=self._cloud_revision, remember=remember,
+                new_lock=creds.uuid.hex(), replacing=reauth,
+                previous_account=self._previous_account,
+                session=session_record(email, self._cloud_token) if self._cloud_token else None,
+                complete=membership is None or membership.complete,
+            )
+            if reauth is None:
+                # A new lock: Home Assistant has not created its entry yet, and
+                # a flow can still be dropped before it does. Saving the account
+                # now could leave one with no installed lock, so the save waits
+                # for `async_on_create_entry`, which runs after the entry exists.
+                self._pending_account = apply_args
+                self._cloud_managed = True
+            else:
+                try:
+                    self._siblings_shared = await self._async_apply_account(
+                        manager, apply_args)
+                except AccountMismatch:
+                    return self._show_cloud({"base": "account_mismatch"})
+                except SignInChanged:
+                    return self._show_cloud({"base": "account_changed"})
+                except AccountStorageError:
+                    return self._show_cloud({"base": "account_storage"})
+                self._cloud_managed = True
+                if old_key and (old_key != key or lock_id(old_uuid) != creds.uuid.hex()):
+                    left_key, left_email, left_channel = old_key, old_email, old_uuid
+                    left_token = old_session["token"] if old_session is not None else None
+        elif reauth is not None and (manager := active_accounts(self.hass)):
+            self._cloud_managed = manager.key_for(reauth) is not None
         result = self._finish(creds, model)
-        if self._left_account is not None:
-            # The lock moved to another account: it is forgotten on the old
-            # account's Cloud Notifications device (rework #49), signed with
-            # that account's token as stored, then the old account's saved
-            # token goes, unless another lock is still on it.
-            email, channel = self._left_login
-            await fcm_hub.async_forget_left(self.hass, self._get_reauth_entry().entry_id,
-                                            email, channel)
-            await async_drop_account_token(self.hass, self._left_account)
+        self._cloud_token = None
+        self._membership = None
+        self._cloud_login = None
+        if reauth is not None:
+            try:
+                if left_key is not None:
+                    await fcm_hub.async_forget_left(
+                        self.hass, reauth.entry_id, left_email, left_channel,
+                        token=left_token, key=left_key,
+                    )
+                elif self._left_account is not None:
+                    email, channel = self._left_login
+                    await fcm_hub.async_forget_left(self.hass, reauth.entry_id, email, channel)
+                    await async_drop_account_token(self.hass, self._left_account)
+            finally:
+                self.hass.config_entries.async_schedule_reload(reauth.entry_id)
+        if reauth is not None:
+            await _async_log_login_shared(
+                self.hass, self._address, "reauth", self._siblings_shared)
+        return result
+
+    @staticmethod
+    async def _async_apply_account(manager: Any, args: dict[str, Any]) -> int:
+        return await manager.async_apply(
+            args["email"], args["password_hash"], args["verified"],
+            **{key: value for key, value in args.items()
+               if key not in ("email", "password_hash", "verified")})
+
+    async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
+        """Save the account only once Home Assistant has created the lock entry.
+
+        If the save fails the lock keeps working over Bluetooth and the person
+        is told to sign in again under *Account settings*.
+        """
+        args, self._pending_account = self._pending_account, None
+        if args is None:
+            return result
+        try:
+            self._siblings_shared = await self._async_apply_account(
+                accounts(self.hass), args)
+        except (AccountMismatch, SignInChanged, AccountStorageError) as err:
+            _LOGGER.warning("the Lockly account was not saved after setup: %s",
+                            type(err).__name__)
+            result["description"] = "account_not_saved"
+            return result
         await _async_log_login_shared(
-            self.hass, self._address,
-            "reauth" if self.source == SOURCE_REAUTH else "setup",
-            self._siblings_shared)
+            self.hass, self._address, "setup", self._siblings_shared)
         return result
 
     async def _async_log_facts_changes(self, changes: dict[str, Any]) -> None:
@@ -769,7 +896,7 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
             CONF_LOCK_UUID: creds.uuid.hex(),
             CONF_HOUSE_CODE: creds.house_code,
         }
-        if self._cloud_login:
+        if self._cloud_login and not self._cloud_managed:
             data[CONF_EMAIL], data[CONF_PASSWORD_HASH] = self._cloud_login
         # The lock's facts (`lock_facts`): written at setup, refreshed by reauth.
         data.update(self._cloud_facts)
@@ -795,7 +922,8 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
             # new credentials take effect through a fresh setup, as before.
             entry = self._get_reauth_entry()
             old = (entry.data.get(CONF_EMAIL), entry.data.get(CONF_PASSWORD_HASH))
-            self._left_login = (old[0], entry.data.get(CONF_LOCK_UUID))
+            if self._left_login is None:
+                self._left_login = (old[0], entry.data.get(CONF_LOCK_UUID))
             # The card's title follows the app's name only while it is still
             # one we set (`lock_name.automatic_title`).
             if self._cloud_app_name and automatic_title(entry):
@@ -803,8 +931,12 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
                     entry, title=self._cloud_app_name, data_updates=data)
             else:
                 result = self.async_update_and_abort(entry, data_updates=data)
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)
-            if self._cloud_login:
+            if self._cloud_managed and (CONF_EMAIL in entry.data or CONF_PASSWORD_HASH in entry.data):
+                self.hass.config_entries.async_update_entry(
+                    entry, data={key: value for key, value in entry.data.items()
+                                 if key not in (CONF_EMAIL, CONF_PASSWORD_HASH)},
+                )
+            if self._cloud_login and not self._cloud_managed:
                 # The account's other locks get the new saved login too (email
                 # and hash only, no reload), so none of them asks again.
                 self._siblings_shared = async_share_login(
@@ -812,7 +944,7 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
                 if old[0] and account_key(old[0]) != account_key(self._cloud_login[0]):
                     self._left_account = old[0]
             return result
-        if self._cloud_login:
+        if self._cloud_login and not self._cloud_managed:
             self._siblings_shared = async_share_login(
                 self.hass, None, (None, None), *self._cloud_login)
         return self.async_create_entry(title=shown_name(data, ""), data=data)
@@ -834,7 +966,7 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         self._address = entry_data[CONF_ADDRESS]
         self._ble_name = entry_data.get(CONF_LOCK_NAME)
         entry = self._get_reauth_entry()
-        login = stored_login(entry)
+        login = stored_login(entry, self.hass)
         if login is not None and cloud_available():
             result = await self._async_reauth_with_stored_login(entry, login)
             if result is not None:
@@ -862,6 +994,12 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         form, so it is never silent.
         """
         email, password_hash = login
+        revision = login_revision(self.hass, email)
+        manager = active_accounts(self.hass)
+        managed_key = manager.key_for(entry) if manager is not None else None
+        if managed_key is not None:
+            self._cloud_revision = manager.revision(managed_key)
+            self._previous_account = (managed_key, self._cloud_revision)
         logs = await _async_flow_logs(self.hass, "cloud-enrolment", self._address)
         outcome = "no attempt"
         try:
@@ -869,7 +1007,8 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
                  source="reauth")
             try:
                 locks = await async_fetch_account(
-                    async_get_clientsession(self.hass), email, password_hash
+                    async_get_clientsession(self.hass), email, password_hash,
+                    **({"on_verified": self._set_cloud_proof} if managed_key else {}),
                 )
             except CloudAuthError as err:
                 outcome = "rejected"
@@ -878,8 +1017,8 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
                     # holding it and raise the account's one card, so the
                     # next reauth of any of them goes straight to the form
                     # A refusal at a later call says nothing about it.
-                    dropped = async_reject_login(
-                        self.hass, entry, err.cod, password_hash, email=email)
+                    dropped = await async_reject_saved_login(
+                        self.hass, entry, email, password_hash, err.cod, revision)
                     logs("rejected", error=str(err), step=err.step,
                          locks_dropped=dropped)
                 else:
@@ -936,32 +1075,21 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
 
     @classmethod
     @callback
-    def async_supports_options_flow(cls, config_entry) -> bool:
-        """*Configure* on a lock's row only (owner, 2026-11-17, reworks #29
-        and #31 to #34): the Paddock and a Sidecar's card have nothing left to
-        set there. Home Assistant shows the button only where this is true."""
-        return not (is_paddock(config_entry) or is_sidecar_entry(config_entry))
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry) -> OptionsFlow:
-        """The lock's Options. The Paddock and a Sidecar's card have none: a
-        request for theirs is answered as an unknown flow, never with the
-        lock's pages."""
-        if is_paddock(config_entry) or is_sidecar_entry(config_entry):
-            raise UnknownHandler
-        return LocklyOptionsFlow()
-
-    @classmethod
-    @callback
     def async_get_supported_subentry_types(
         cls, config_entry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Phones live in the Paddock. Its row has **Add phone**, and every
-        phone on it a gear, for its notifications (`PaddockPhoneFlow`, on
-        every install, owner 2026-12-12). A Sidecar's row adds a phone to be
-        listened for (owner, 2026-11-17, #30): an iPhone by pairing it with
-        the board, an Android phone by its Companion app's beacon.
+        """Each lock has two subentries, *Lock* and *Logbook*, each with a
+        gear, and the type's header button is *Account settings*
+        (`LockComponentFlow`). No entry has a *Configure* gear of its own:
+        there is no options flow. Phones live in the Paddock.
+        Its row has **Add phone**, and every phone on it has a gear for its
+        notifications (`PaddockPhoneFlow`, owner 2026-12-12). The Sidecar
+        card's row has **Add Sidecar**, which puts another board on it
+        (`SidecarBoardFlow`, owner 2026-12-20), and *Pair phone with
+        Sidecar*, which adds a phone to be listened for (owner, 2026-11-17,
+        #30): an iPhone by pairing it with a board, an Android phone by its
+        Companion app's beacon. A card from before the boards moved into one
+        card offers neither.
 
         The Sidecar's is listed only where the development overlay is
         available: this is synchronous, so it reads what the loader settled
@@ -969,10 +1097,13 @@ class LocklyGattspeedConfigFlow(SidecarSetupMixin, ConfigFlow, domain=DOMAIN):
         nothing is offered)."""
         if is_paddock(config_entry):
             return {SUBENTRY_PHONE: PaddockPhoneFlow}
+        if is_lock(config_entry):
+            return {SUBENTRY_LOCK_COMPONENT: LockComponentFlow}
         if not _enabled():
             return {}
-        if is_sidecar_entry(config_entry):
-            return {SUBENTRY_SIDECAR_PHONE: SidecarPhoneFlow}
+        if is_sidecar_entry(config_entry) and not is_old_sidecar_card(config_entry):
+            return {SUBENTRY_BOARD: SidecarBoardFlow,
+                    SUBENTRY_SIDECAR_PHONE: SidecarPhoneFlow}
         return {}
 
 
@@ -1013,37 +1144,53 @@ def _parse(user_input: dict[str, Any]) -> tuple[Creds | None, dict[str, str]]:
     return Creds(master_code=master_code, uuid=uuid, house_code=house_code), {}
 
 
-APPLE_HOME_WORDS = {
-    "not_paired": "This lock is not paired to Apple Home.",
-    "home_assistant": "This lock is paired to Home Assistant's HomeKit. Nothing to do.",
-    "apple": (
-        "This lock is paired to an Apple Home hub (an Apple TV or HomePod). "
-        "Apple Home talks to the lock only locally, and while the hub is "
-        "connected Home Assistant waits for it, so the Home Assistant "
-        "auto-lock and the Logbook can run late. Pairing the lock to Home "
-        "Assistant's HomeKit instead avoids both."
-    ),
-    "not_heard": "This lock has not been heard yet. Open this page again in a minute.",
-}
-"""The Apple Home page's words for each detected state (rework #39, wording
-agreed by the owner 2026-11-22)."""
+AUTOLOCK_GREYED = "autolock_greyed"
+"""The Door sensor page's greyed copy of the auto-lock dropdown, shown until a sensor is chosen (owner, 2026-12-16:
+"This help reduce jumping"). It is never saved."""
+
+
+def _picture_rows(rows: Mapping[str, Any]) -> dict[Any, Any]:
+    """Form rows that only carry a picture, in their help text (HA Form Lab page 1): a list with
+    nothing to tick, each shown live by its own `visible=` condition. `default=[]` keeps a value in a shown row, as the
+    conditions need. The save never reads them: each step saves its own keys by name."""
+    return {
+        flow.Optional(key, default=[], visible=[condition]): selector.SelectSelector(
+            selector.SelectSelectorConfig(options=[], multiple=True, mode=selector.SelectSelectorMode.LIST))
+        for key, condition in rows.items()
+    }
+
+
+def _autolock_dropdown(*, read_only: bool = False) -> selector.SelectSelector:
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=list(AUTOLOCK_CHOICES), translation_key="autolock_delay",
+        mode=selector.SelectSelectorMode.DROPDOWN, read_only=read_only))
+
+
+def _feeds(lock: Mapping[str, Any], **changes: Any) -> dict[str, Any]:
+    """The lock's feeds as `summary_picture` takes them."""
+    feeds = {key: lock[key] for key in ("broadcast", "door", "cloud", "apple")}
+    return {**feeds, **changes}
+
 
 NAME_SHARED_NOTICE = (
     "**Another lock on your Lockly account has the same name as this one.** "
     "A Lockly notification names a lock only by its name, so Home Assistant "
     "cannot tell the two apart and will not say who locked or unlocked this "
     "one. Everything else works. To fix it, give each lock its own name in "
-    "the Lockly app, then run *Sync names from the Lockly app* here."
+    "the Lockly app, then open the *Logbook* gear beneath this lock on the "
+    "Lockly GATTspeed integration page, turn on "
+    "*Import names from Lockly* and press Submit."
 )
-"""Shown on the *Cloud Notifications* page when the entry's `name_shared` is
+"""Shown on the *Cloud Feeds* page when the entry's `name_shared` is
 true: another lock of the account carries this lock's name (rework #49)."""
 
 SETUP_NAME_SHARED_NOTICE = (
     "**Some locks on this account share a name.** A Lockly notification names "
     "a lock only by its name, so for those locks Home Assistant will not say "
     "who locked or unlocked. Everything else works. To fix it, give each lock "
-    "its own name in the Lockly app, then run *Sync names from the Lockly app* "
-    "in the lock's options."
+    "its own name in the Lockly app, then open the *Logbook* gear beneath the "
+    "lock on the Lockly GATTspeed integration page and turn on "
+    "*Import names from Lockly* and press Submit."
 )
 """Shown on the setup's lock picker and home picker when any two locks of the
 account share a name (rework #49). No lock is refused."""
@@ -1053,57 +1200,419 @@ HOME_FALLBACK = "Home {}"
 filled with the home's place in the dropdown (rework #49)."""
 
 
-class LocklyOptionsFlow(OptionsFlow):
-    """A menu of settings, each its own step.
+_LOGBOOK_SECTIONS = ("people", "pin", "fingerprint", "ebadge", "card")
+"""The Logbook page's parts, in order (rework #108): the people (a `0x52`
+lock's *Names*, a `0x22` lock's *Lockly admin*), then each credential kind."""
 
-    A plain `OptionsFlow` (K2; owner, 2026-10-13: "nothing need setup that need
-    restart"): a save never reloads the entry. The lock's update listener
-    (`live_options._LiveOptions`) applies each changed option to the running link.
+_LOGBOOK_NAMES_INTRO = (
+    "These names appear in new Logbook entries, phone notifications and automations. "
+    "Your edits stay in Home Assistant. Clear a field to use the name from the Lockly app."
+)
 
-    The radio is not chosen, so no step here releases the link. There is no
-    logs on/off option: the logs file is switched by the install marker.
+LOGBOOK_BOX_CAPS = {"people": 32, "pin": 64, "fingerprint": 32, "ebadge": 32, "card": 32}
+"""How many boxes each part has room for (fixed keys `n01`.. in the strings,
+whose labels and helps are placeholders: Home Assistant keeps a step's texts
+until it restarts). A lock with more shows the first ones by slot number."""
+
+_KIND_WORDS = {"people": ("Person", "people"), "pin": ("PIN", "PINs"),
+               "fingerprint": ("Fingerprint", "fingerprints"), "ebadge": ("eBadge", "eBadges"),
+               "card": ("RFID card", "RFID cards")}
+
+_SEEN_HELP = "No name in Lockly. Seen in the Logbook."
+
+
+@dataclass(frozen=True)
+class _Box:
+    """One name box: the `NameEdits` kind and key it edits, the text it was
+    drawn with, its label and its help line."""
+
+    kind: str
+    key: int
+    drawn: str
+    label: str
+    help: str
+
+
+def _box_label(kind: str, key: int, by_credential: bool) -> str:
+    if kind != "people":
+        return f"{_KIND_WORDS[kind][0]} {key}"
+    if key == 0:
+        return ("Person 0 · also names PIN 0, the admin PIN" if by_credential
+                else "Person 0 · account holder")
+    if key == 1:
+        return "Person 1 · sub-admin"
+    return f"Person {key}"
+
+
+def _logbook_boxes(link: Any, by_credential: bool
+                   ) -> tuple[dict[tuple[str, str], _Box], dict[str, str]]:
+    """The page's boxes, `(section, "nNN") -> _Box`, and each capped part's
+    line. A `0x52` lock: one per person Lockly lists, the user named or the
+    records used. A `0x22` lock: the Lockly admin (user 0), then one per
+    PIN, fingerprint, eBadge and RFID card slot, plus an empty box for each
+    slot the records used that has no name."""
+    people = getattr(link, "user_names_store", None)
+    credentials = getattr(link, "credential_names_store", None)
+    edits = getattr(link, "name_edits", None)
+    lockly_people = people.lockly_names if people is not None else {}
+    shown_people = people.names if people is not None else {}
+    boxes: dict[tuple[str, str], _Box] = {}
+    more: dict[str, str] = {}
+    for sec in _LOGBOOK_SECTIONS if by_credential else ("people",):
+        if sec == "people":
+            keys = set(lockly_people) | set(shown_people)
+            if edits is not None:
+                keys |= set(edits.seen("people"))
+            if by_credential:
+                keys &= {0}
+        else:
+            if credentials is None:
+                continue
+            keys = set(credentials.tables.get(sec, {})) | set(credentials.shown(sec))
+            if edits is not None:
+                keys |= set(edits.seen(sec))
+        ordered = sorted(keys)
+        cap = LOGBOOK_BOX_CAPS[sec]
+        if len(ordered) > cap:
+            ordered = ordered[:cap]
+            more[sec] = f"The first {cap} {_KIND_WORDS[sec][1]} are shown."
+        for index, key in enumerate(ordered, start=1):
+            if sec == "people":
+                lockly, shown = lockly_people.get(key), shown_people.get(key)
+            else:
+                lockly, shown = credentials.lockly_label(sec, key), credentials.shown_name(sec, key)
+            if lockly:
+                help_line = f"Lockly: {lockly}" + (" · changed here" if shown != lockly else "")
+            else:
+                help_line = _SEEN_HELP
+            boxes[(sec, f"n{index:02d}")] = _Box(sec, key, shown or "",
+                                                 _box_label(sec, key, by_credential), help_line)
+    return boxes, more
+
+
+def _logbook_placeholders(labels: Mapping[str, str], helps: Mapping[str, str],
+                          sections: tuple[str, ...], more: Mapping[str, str], *,
+                          first_section: str | None) -> dict[str, str]:
+    """Every placeholder a Logbook step's texts name, filled: the boxes'
+    labels and helps, the first section's shared help and each part's capped line."""
+    out: dict[str, str] = {}
+    for sec in sections:
+        for index in range(1, LOGBOOK_BOX_CAPS[sec] + 1):
+            out[f"{sec}_l{index:02d}"] = labels.get(f"{sec}_l{index:02d}", "")
+            out[f"{sec}_h{index:02d}"] = helps.get(f"{sec}_h{index:02d}", "")
+        out[f"{sec}_intro"] = _LOGBOOK_NAMES_INTRO + " " if sec == first_section else ""
+        out[f"{sec}_more"] = " " + more[sec] if sec in more else ""
+    return out
+
+
+def _counted(count: int, kind: str) -> str:
+    one, many = {"people": ("person", "people"), "pin": ("PIN", "PINs"),
+                 "fingerprint": ("fingerprint", "fingerprints"),
+                 "ebadge": ("eBadge", "eBadges"), "card": ("RFID card", "RFID cards")}[kind]
+    return f"{count} {one if count == 1 else many}"
+
+
+def _sync_result_line(sync: Any) -> str:
+    """The import result and instructions at the top of Logbook settings."""
+    if isinstance(sync.this, dict):
+        read = ", ".join(_counted(int(sync.this.get(kind, 0)), kind)
+                         for kind in ("pin", "fingerprint", "ebadge", "card"))
+    else:
+        read = _counted(int(sync.this or 0), "people")
+    text = f"The list for this lock includes **{read}**."
+    if sync.others:
+        text += f" GATTspeed also imported names and labels for {', '.join(sync.others)}."
+    if sync.partial:
+        text += f" GATTspeed received no names or labels for {', '.join(sync.partial)}."
+    if sync.failed:
+        text += f" GATTspeed couldn’t import names and labels for {', '.join(sync.failed)} because of an error."
+    if sync.skipped:
+        reason = "it isn’t running" if len(sync.skipped) == 1 else "they aren’t running"
+        text += f" GATTspeed skipped {', '.join(sync.skipped)} because {reason}."
+    return (
+        text + "\n\nAny names or labels you edited on this form are already saved. "
+        "If you changed **Enable Logbook**, leave **Import names from Lockly** off "
+        "and press **Submit** again to save that change.\n\n"
+    )
+
+
+class LockComponentFlow(ConfigSubentryFlow):
+    """Each lock's two subentries, *Lock* and *Logbook*, and the type's
+    header button, *Account settings*: one flow for the three.
+
+    - **The gear** (`reconfigure`) opens the page of the subentry it is on,
+      by the subentry's unique ID (its title is the user's): the Lock gear
+      the lock's settings menu, the Logbook gear the Logbook page.
+    - **The header button** (`user`) is *Account settings*. Every way out of
+      it is a form or an abort, so it never creates a subentry.
+
+    Every save writes the lock entry's options and ends with an abort; the
+    lock's update listener (`live_options._LiveOptions`) applies what changed,
+    with no reload (K2; owner, 2026-10-13: "nothing need setup that need
+    restart"). The radio is not chosen, so no step here releases the link.
+    There is no logs on/off setting: the logs file is switched by the install
+    marker.
     """
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """*Account settings*, the header button (rework #111). The lock it
+        was opened from does not choose the account: the form resolves it."""
+        return await self.async_step_account_settings()
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The gear: the Lock or the Logbook page, by the subentry's unique ID."""
+        unique_id = self._get_reconfigure_subentry().unique_id
+        if unique_id == LOCK_SETTINGS:
+            return await self.async_step_init()
+        if unique_id == LOGBOOK_SETTINGS:
+            return await self.async_step_logbook(user_input)
+        return self.async_abort(reason="unknown_component")
+
+    def _lock_shown(self) -> dict[str, Any]:
+        """What the Lock gear shows for this lock: its feeds and which rows it has.
+
+        Cloud feed is offered only where the lock's own Wi-Fi is set up (owner, 2026-11-26), and counts only there: a
+        stored switch without Wi-Fi does nothing (`const.CONF_PUSH`). Apple Home only for a model that can be paired.
+        A lock that names its records by credential is the `0x22` command set, which announces its changes itself:
+        it has the Broadcast row instead, and no Cloud feed or Apple Home. With no link and nothing stored, the `0x52`
+        rows and timings are shown."""
+        entry = self._get_entry()
+        options = entry.options
+        link = self._link()
+        broadcast = names_by_credential_now(link)
+        wifi = not broadcast and entry.data.get(CONF_WIFI_SET_UP) is True
+        homekit = not broadcast and bool(getattr(getattr(link, "caps", None), "supports_homekit", False))
+        return {
+            "broadcast": broadcast,
+            "door": bool(options.get(CONF_DOOR_CONTACT)),
+            "cloud": wifi and bool(options.get(CONF_PUSH, DEFAULT_PUSH)),
+            "apple": self._apple_shown() if homekit else "not_paired",
+            "wifi": wifi,
+            "homekit": homekit,
+        }
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        # The Home Assistant auto-lock is offered only with a door contact:
-        # without one it does nothing (R3, N08). A delay saved earlier stays
-        # as stored and comes back into force with a contact.
-        has_contact = bool(self.config_entry.options.get(CONF_DOOR_CONTACT))
-        options = ["door_contact"]
-        if has_contact:
-            options.append("autolock")
-        options.append("names")
-        link = self._link()
-        caps = getattr(link, "caps", None)
-        if caps is not None and caps.supports_homekit:
-            # Only for a model that can be paired to Apple Home at all.
-            options.insert(options.index("names"), "apple_home")
-        # Cloud Notifications is offered only where the lock's own Wi-Fi is
-        # set up (owner, 2026-11-26). It applies live, with no reload.
-        if self.config_entry.data.get(CONF_WIFI_SET_UP) is True:
-            options.insert(options.index("names"), "push")
+    ) -> SubentryFlowResult:
+        """The Lock gear's menu: the lock's settings, each its own page.
+
+        Above the menu, the summary picture: how soon a lock or unlock made at
+        the lock shows, for this lock's feeds (`summary_picture`; round 11,
+        owner 2026-12-17), with what Lock state, Dispatch and Logbook are under
+        their columns (owner 2026-12-24). Each row's title carries its
+        setting; Basic feed and Broadcast are always on (HA Form Lab pages 50
+        and 52)."""
+        lock = self._lock_shown()
+        statuses = {"basic": "Always on"}
+        if lock["broadcast"]:
+            statuses["broadcast"] = "Always on"
+        statuses["door_contact"] = summary_picture.on_off(lock["door"])
+        if lock["wifi"]:
+            statuses["push"] = summary_picture.on_off(lock["cloud"])
+        if lock["homekit"]:
+            statuses["apple_home"] = summary_picture.APPLE_WORD[lock["apple"]]
+        placeholders = {f"{option}_title": summary_picture.menu_title(option, status)
+                        for option, status in statuses.items()}
         return self.async_show_menu(
-            step_id="init", menu_options=options)
+            step_id="init", menu_options=list(statuses),
+            description_placeholders={
+                "lock_name": self._get_entry().title,
+                "picture": summary_picture.picture_markdown(summary_picture.timings(**_feeds(lock))),
+                "door_contact_help": summary_picture.door_menu_help(lock["broadcast"]),
+                **placeholders,
+            })
+
+    async def async_step_basic(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The Basic feed row: always on, with nothing to set, so it opens the
+        menu again (HA Form Lab page 50)."""
+        return await self.async_step_init()
+
+    async def async_step_account_settings(
+        self, user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Resolve the selected account without using the lock the flow was
+        opened on."""
+        manager = accounts(self.hass)
+        try:
+            await manager.async_load()
+        except AccountStorageError:
+            return self.async_abort(reason="account_storage")
+        labels: dict[str, list[str]] = {}
+        has_unassociated = False
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if not is_lock(entry) or not entry.data.get(CONF_LOCK_UUID):
+                continue
+            if (key := manager.key_for(entry)) is not None:
+                labels.setdefault(key, []).append(entry.title)
+            else:
+                has_unassociated = True
+        choices = {key: ", ".join(sorted(names)) for key, names in labels.items()}
+        if has_unassociated:
+            choices["new"] = "Other Lockly account"
+        if user_input is not None:
+            selected = user_input["account"]
+            if selected not in choices:
+                return self.async_abort(reason="account_unavailable")
+            self._account_settings_key = None if selected == "new" else selected
+            return await self.async_step_account_sign_in()
+        if not labels or len(choices) == 1:
+            self._account_settings_key = next(iter(labels), None)
+            return await self.async_step_account_sign_in()
+        return self.async_show_form(
+            step_id="account_settings", data_schema=vol.Schema({
+                vol.Required("account"): vol.In(choices),
+            }),
+        )
+
+    async def async_step_account_sign_in(
+        self, user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        manager = accounts(self.hass)
+        key = getattr(self, "_account_settings_key", None)
+        if key is not None and key not in manager.records:
+            return self.async_abort(reason="account_unavailable")
+        errors = {}
+        remember = manager.remember(key)
+        if user_input is not None:
+            remember = bool(user_input.get(CONF_REMEMBER_LOGIN, remember))
+            email = user_input.get(CONF_EMAIL, "").strip()
+            password = user_input.get(CONF_PASSWORD, "")
+            try:
+                revision = self._account_settings_revision
+                if revision != manager.revision(key):
+                    raise SignInChanged
+                if email or password or key is None:
+                    if not (email and password):
+                        errors["base"] = "account_credentials_required"
+                    else:
+                        await async_sign_in(self.hass, key, email, password,
+                                            revision=revision, remember=remember)
+                elif remember and manager.login(key) is None:
+                    errors["base"] = "account_credentials_required"
+                elif not remember and manager.remember(key):
+                    await manager.async_disable(key, revision)
+                if not errors:
+                    return self.async_abort(reason="account_saved")
+            except AccountMismatch:
+                errors["base"] = "account_mismatch"
+            except SignInChanged:
+                errors["base"] = "account_changed"
+                remember = manager.remember(key)
+            except AccountStorageError:
+                errors["base"] = "account_storage"
+            except CloudAuthError:
+                errors["base"] = "cloud_auth"
+            except (CloudError, TimeoutError, OSError):
+                errors["base"] = "cloud_unreachable"
+        self._account_settings_revision = manager.revision(key)
+        return self.async_show_form(
+            step_id="account_sign_in", errors=errors, data_schema=vol.Schema({
+                vol.Optional(CONF_REMEMBER_LOGIN, default=remember): bool,
+                vol.Optional(CONF_EMAIL): str,
+                vol.Optional(CONF_PASSWORD): str,
+            }),
+        )
 
     async def async_step_apple_home(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """What we detect of the lock's Apple Home pairing, read when the page
-        opens. No switch (rework #39, owner 2026-11-22: "We already read all
-        adverts from lock. And that is enough as live detection."): the
-        behaviour follows the lock's own word. Submit saves nothing new."""
+    ) -> SubentryFlowResult:
+        """The Apple Home row: what we detect of the lock's Apple Home pairing,
+        read when the page opens, each pairing its own page with its own words
+        and picture (HA Form Lab pages 80 to 82; owner, 2026-12-18: "3 pages
+        depending on what's paired"). A lock not heard yet opens the Not paired
+        page with one line in place of its timetable and note. No switch (rework #39,
+        owner 2026-11-22: "We already read all adverts from lock. And that is
+        enough as live detection."): the behaviour follows the lock's own word.
+
+        The input is passed on, so a Submit sent here lands where it would on
+        the page itself. The overlay's answer is awaited first, so the page
+        chosen and its development dropdown agree on the override."""
+        await _async_enabled(self.hass)
+        state = self._lock_shown()["apple"]
+        if state == "home_assistant":
+            return await self.async_step_apple_home_home_assistant(user_input)
+        if state == "apple":
+            return await self.async_step_apple_home_apple(user_input)
+        return await self.async_step_apple_home_not_paired(user_input)
+
+    async def async_step_apple_home_not_paired(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The Apple Home page for a lock not paired (or not heard yet)."""
+        return await self._apple_page(user_input, step_id="apple_home_not_paired")
+
+    async def async_step_apple_home_home_assistant(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The Apple Home page for a lock paired to Home Assistant's HomeKit Device."""
+        return await self._apple_page(user_input, step_id="apple_home_home_assistant")
+
+    async def async_step_apple_home_apple(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The Apple Home page for a lock paired to an Apple Home hub."""
+        return await self._apple_page(user_input, step_id="apple_home_apple")
+
+    async def _apple_page(self, user_input: dict[str, Any] | None, *, step_id: str) -> SubentryFlowResult:
+        """One Apple Home page: its sentence and fold follow `step_id`, its
+        timetable and note the state shown. Submit saves nothing new.
+
+        With the development overlay present, a dropdown on top chooses what
+        the Lock gear *shows* (`CONF_APPLE_HOME_SHOWN`, owner 2026-12-17: "Only
+        display"), its picture swapping live; that is the only thing saved. The
+        words follow it on the next open."""
+        dev = await _async_enabled(self.hass)
         if user_input is not None:
+            shown = user_input.get(CONF_APPLE_HOME_SHOWN)
+            if dev and shown in APPLE_HOME_SHOWN_CHOICES:
+                return self._save({CONF_APPLE_HOME_SHOWN: shown})
             return self._save({})
-        state = self._apple_home_state()
+        lock = self._lock_shown()
+
+        def picture(state: str) -> str:
+            if state == "not_heard":
+                return summary_picture.not_heard_picture()
+            return summary_picture.page_picture("apple", state, **_feeds(lock, apple=state))
+
+        placeholders = summary_picture.opening(step_id.replace("apple_home_", "apple-", 1))
+        if not dev:
+            return self.async_show_form(
+                step_id=step_id, data_schema=vol.Schema({}),
+                description_placeholders={**placeholders, "picture": picture(lock["apple"])})
+        detected = self._apple_home_state()
+        shown = self._get_entry().options.get(CONF_APPLE_HOME_SHOWN, APPLE_HOME_DETECTED)
+        if shown not in APPLE_HOME_SHOWN_CHOICES:
+            shown = APPLE_HOME_DETECTED
+        rows = {f"apple_{choice}": {"field": CONF_APPLE_HOME_SHOWN, "value": choice}
+                for choice in APPLE_HOME_SHOWN_CHOICES}
+        schema = {
+            flow.Required(CONF_APPLE_HOME_SHOWN, default=shown): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(APPLE_HOME_SHOWN_CHOICES), translation_key=CONF_APPLE_HOME_SHOWN,
+                    mode=selector.SelectSelectorMode.DROPDOWN)),
+            **_picture_rows(rows),
+        }
+        for choice in APPLE_HOME_SHOWN_CHOICES:
+            placeholders[f"apple_{choice}_picture"] = picture(
+                detected if choice == APPLE_HOME_DETECTED else choice)
         return self.async_show_form(
-            step_id="apple_home",
-            data_schema=vol.Schema({}),
-            description_placeholders={
-                "state": APPLE_HOME_WORDS[state],
-            },
-        )
+            step_id=step_id, data_schema=vol.Schema(schema),
+            description_placeholders={**placeholders, "picture": ""})
+
+    def _apple_shown(self) -> str:
+        """The Apple Home state the Lock gear shows: the development
+        override when one is chosen and the overlay is present, else the
+        detected one. Display only: nothing that acts reads this."""
+        shown = self._get_entry().options.get(CONF_APPLE_HOME_SHOWN, APPLE_HOME_DETECTED)
+        if shown != APPLE_HOME_DETECTED and shown in APPLE_HOME_SHOWN_CHOICES and _enabled():
+            return shown
+        return self._apple_home_state()
 
     def _apple_home_state(self) -> str:
         """`not_paired`, `apple`, `home_assistant` or `not_heard`: the link's
@@ -1115,7 +1624,8 @@ class LocklyOptionsFlow(OptionsFlow):
         if paired is None:
             # Nothing heard since the start: the held advertisement, its own
             # device id naming the hub (the link has none of its own yet).
-            paired = link.advertised_homekit_paired()
+            advertised = getattr(link, "advertised_homekit_paired", None)
+            paired = advertised() if advertised is not None else None
             if paired:
                 return link.advertised_homekit_hub() or "apple"
         if paired is None:
@@ -1124,66 +1634,62 @@ class LocklyOptionsFlow(OptionsFlow):
             return "not_paired"
         return "home_assistant" if link._homekit_hub_entry() is not None else "apple"
 
+    async def async_step_broadcast(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The Bluetooth broadcast page of a lock with the older `0x22`
+        commands: always on, nothing to set, so one body (HA Form Lab page 79).
+        Submit saves nothing new."""
+        if user_input is not None:
+            return self._save({})
+        lock = self._lock_shown()
+        return self.async_show_form(
+            step_id="broadcast", data_schema=vol.Schema({}),
+            description_placeholders={
+                "picture": summary_picture.page_picture("broadcast", "on", **_feeds(lock)),
+                **summary_picture.opening("broadcast"),
+            })
+
     async def async_step_push(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """The *Cloud Notifications* page: hear the lock through the Lockly
-        account (rework #49). On unless switched off here; applied live. It
-        carries the shared-name notice when another lock of the account
-        shares this lock's name."""
-        current = bool(self.config_entry.options.get(CONF_PUSH, DEFAULT_PUSH))
+    ) -> SubentryFlowResult:
+        """The *Cloud feed* page: hear the lock through the Lockly
+        account (rework #49). Off until switched on here (opt-in, rework #113);
+        applied live. The switch, then the picture of its state, swapping live
+        (HA Form Lab page 77). It carries the shared-name notice when another
+        lock of the account shares this lock's name."""
+        current = bool(self._get_entry().options.get(CONF_PUSH, DEFAULT_PUSH))
         if user_input is not None:
             return self._save({CONF_PUSH: bool(user_input.get(CONF_PUSH, DEFAULT_PUSH))})
+        lock = self._lock_shown()
+        schema = {
+            flow.Required(CONF_PUSH, default=current): selector.BooleanSelector(),
+            **_picture_rows({
+                "cloud_0": {"field": CONF_PUSH, "value": False},
+                "cloud_1": {"field": CONF_PUSH, "value": True},
+            }),
+        }
         return self.async_show_form(
             step_id="push",
-            data_schema=vol.Schema({vol.Required(CONF_PUSH, default=current): bool}),
+            data_schema=vol.Schema(schema),
             description_placeholders={
                 "notice": NAME_SHARED_NOTICE + "\n\n"
-                if self.config_entry.data.get(CONF_NAME_SHARED) is True
-                else ""
+                if self._get_entry().data.get(CONF_NAME_SHARED) is True
+                else "",
+                "cloud_0_picture": summary_picture.page_picture("cloud", "0", **_feeds(lock)),
+                "cloud_1_picture": summary_picture.page_picture("cloud", "1", **_feeds(lock)),
+                "switch_label": summary_picture.switch_label_picture(),
+                **summary_picture.opening("cloud"),
             },
-        )
-
-    async def async_step_autolock(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Lock the door ourselves, a chosen time after the contact says shut.
-
-        The warning is the point of the form as much as the dropdown is. The
-        lock's own auto-lock is the fallback for everything this integration
-        cannot cover -- Home Assistant down, the link down, the contact
-        unavailable -- and it only behaves as a fallback if its delay is
-        *longer* than ours, so that ours normally gets there first.
-
-        Without a door contact the setting does nothing, so the menu does not
-        offer it and a stale or direct visit is refused here, form or save
-        (R3, N08). Nothing is written: a saved delay stays as it is.
-        """
-        if not self.config_entry.options.get(CONF_DOOR_CONTACT):
-            return self.async_abort(reason="autolock_needs_contact")
-        if user_input is not None:
-            return self._save(user_input)
-        current = self.config_entry.options.get(CONF_AUTOLOCK_DELAY, AUTOLOCK_OFF)
-        return self.async_show_form(
-            step_id="autolock",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_AUTOLOCK_DELAY, default=current): (
-                        selector.SelectSelector(
-                            selector.SelectSelectorConfig(
-                                options=list(AUTOLOCK_CHOICES),
-                                translation_key="autolock_delay",
-                                mode=selector.SelectSelectorMode.DROPDOWN,
-                            )
-                        )
-                    )
-                }
-            ),
-            description_placeholders={"warning": self._autolock_warning(current)},
         )
 
     def _autolock_warning(self, current: str) -> str:
         """What is wrong with this combination, in one sentence, or nothing.
+
+        The lock's own auto-lock is the fallback for everything this
+        integration cannot cover -- Home Assistant down, the link down, the
+        contact unavailable -- and it only behaves as a fallback if its delay
+        is *longer* than ours, so that ours normally gets there first.
 
         Reads the lock's own `autolock_delay_s` from the last status, which is
         the only place it is known. With no link and no status there is nothing
@@ -1213,65 +1719,257 @@ class LocklyOptionsFlow(OptionsFlow):
             )
         return ""
 
-    async def async_step_names(
+    async def async_step_door_contact(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Read the lock's people, and the lock's own name in the app, from the
-        Lockly account, with the stored login (`lock_name.async_apply_app_name`).
+    ) -> SubentryFlowResult:
+        """The Door sensor page: which Home Assistant binary sensor is on this
+        door, and the Home Assistant auto-lock's delay (owner, 2026-12-15: "auto
+        lock is supposed to be inside the door sensor form along with choosing
+        door contact sensor"; HA Form Lab page 76).
 
-        With a login stored there is nothing to type: the form is a confirm.
-        Without one -- a lock set up before logins were kept, or one whose
-        stored login was rejected -- this hands over to `names_signin`. Ends in
-        an abort rather than an options entry on purpose: nothing in the
-        options changes, so the entry is not reloaded and the lock is not
-        disconnected.
+        - The picker, then the dropdown, then the picture of the state,
+          swapping live. Until a sensor is chosen the dropdown is a greyed
+          copy, so nothing comes and goes above the picture; without a contact
+          the auto-lock does nothing (R3, N08).
+        - Leaving the picker empty clears the setting: the selector omits the
+          key, and `_save` is told to drop it rather than merge it, so "none"
+          is storable. The current contact is a suggested value, not a default:
+          Home Assistant runs the schema over what the form sent, and a default
+          would put the cleared contact straight back.
+        - The save names its two keys: Home Assistant sends every shown row
+          back, the greyed copy and the picture rows too. With the sensor
+          cleared, the real dropdown is hidden and not sent, so a delay saved
+          earlier stays as stored and comes back into force with a contact.
+        - The lock's own door bits are not offered -- the wired one reads 1
+          with nothing fitted.
         """
-        if not cloud_available():
-            return self.async_abort(reason="cloud_unavailable")
-        login = stored_login(self.config_entry)
-        if login is None:
-            return await self.async_step_names_signin()
-        errors: dict[str, str] = {}
         if user_input is not None:
-            result, errors = await self._async_names_with(*login, typed=False)
-            if result is not None:
-                return result
-            if errors.get("base") == "stored_login_rejected":
-                # The server refused the stored login; it has been dropped.
-                return await self.async_step_names_signin(errors=errors)
+            return self._save(
+                {key: user_input[key] for key in (CONF_DOOR_CONTACT, CONF_AUTOLOCK_DELAY) if key in user_input},
+                clear=(CONF_DOOR_CONTACT,))
+        options = self._get_entry().options
+        current = options.get(CONF_DOOR_CONTACT)
+        delay = options.get(CONF_AUTOLOCK_DELAY, AUTOLOCK_OFF)
+        empty = {"field": CONF_DOOR_CONTACT, "operator": "not_exists"}
+        chosen = {"field": CONF_DOOR_CONTACT, "operator": "exists"}
+        schema = {
+            flow.Optional(CONF_DOOR_CONTACT, **suggesting(current)): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="binary_sensor",
+                    device_class=list(DOOR_CONTACT_DEVICE_CLASSES),
+                )
+            ),
+            flow.Optional(AUTOLOCK_GREYED, default=delay, visible=[empty]): _autolock_dropdown(read_only=True),
+            flow.Required(CONF_AUTOLOCK_DELAY, default=delay, visible=[chosen]): _autolock_dropdown(),
+            **_picture_rows({"door_0": empty, "door_1": chosen}),
+        }
+        warning = self._autolock_warning(delay) if current else ""
+        lock = self._lock_shown()
         return self.async_show_form(
-            step_id="names_credentials" if self._names_by_credential() else "names",
-            data_schema=vol.Schema({}), errors=errors
-        )
+            step_id="door_contact", data_schema=vol.Schema(schema),
+            description_placeholders={
+                "warning": warning + "\n\n" if warning else "",
+                "door_0_picture": summary_picture.page_picture("door", "0", **_feeds(lock)),
+                "door_1_picture": summary_picture.page_picture("door", "1", **_feeds(lock)),
+                **summary_picture.opening("door-broadcast" if lock["broadcast"] else "door"),
+            })
 
-    async def async_step_names_credentials(
+    def _save(self, user_input: dict[str, Any],
+              clear: tuple[str, ...] = ()) -> SubentryFlowResult:
+        """Merge, never replace, into the entry's latest options, and end the
+        flow. The lock's update listener (`live_options._LiveOptions`) applies
+        what changed, with no reload.
+
+        Each step edits one key, so writing `user_input` alone would silently
+        drop the other steps' settings. `clear` names keys that this step owns
+        and that an empty answer removes -- an optional selector left blank
+        omits its key, and merging alone could never store "none". A subentry
+        flow cannot end in `async_create_entry` outside its `user` step, and
+        Home Assistant refuses the `..._reload_and_abort` helpers on an entry
+        with an update listener, so the save is an update and an abort.
+        """
+        entry = self._get_entry()
+        merged = dict(entry.options)
+        for key in clear:
+            merged.pop(key, None)
+        merged.update(user_input)
+        self.hass.config_entries.async_update_entry(entry, options=merged)
+        return self.async_abort(reason="settings_saved")
+
+
+    async def async_step_logbook(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """`names` on a lock that names by credential: the same step, with
-        text about its PINs, fingerprints, eBadges and RFID cards, not people (owner,
+    ) -> SubentryFlowResult:
+        """The Logbook page (rework #108; owner, 2026-12-13: "The logbook on off
+        is better suit here. So as the name sync."): the Logbook's explanation,
+        the *Enable Logbook* switch, *Import names from Lockly*, and a box per person
+        (a `0x52` lock) or per PIN, fingerprint, eBadge and RFID card slot (a
+        `0x22` lock), filled with the name in use.
+
+        Submit with the sync off saves the switch (`_save_logbook`, no reload) and the
+        boxes the user changed (`NameEdits`, beside Lockly's names; nothing is
+        written to the lock or to Lockly). With the sync on, the names are read
+        for every lock on the account first (`names_sync`), then the changed
+        boxes are saved on top, so the typing at this Submit is the newest
+        change, and the page is drawn again with what was read. A lock that is
+        not running shows the switch only.
+        """
+        link = self._link()
+        if link is None or getattr(link, "user_names_store", None) is None:
+            return await self.async_step_logbook_switch_only(user_input)
+        if user_input is not None:
+            self._logbook_on = bool(user_input.get(CONF_LOGBOOK, self._logbook_current()))
+            changes = self._changed_boxes(user_input)
+            if user_input.get("sync"):
+                # The result line is this Submit's: an earlier sync's line
+                # must not stand beside this one's error.
+                self._result = ""
+                if not cloud_available():
+                    return self._logbook_form({"base": "cloud_unavailable"}, typed=user_input)
+                self._held_changes = changes
+                login = stored_login(self._get_entry(), self.hass)
+                if login is None:
+                    return await self.async_step_names_signin()
+                result, errors = await self._async_names_with(*login, typed=False)
+                if result is not None:
+                    return result
+                if errors.get("base") == "stored_login_rejected":
+                    # The server refused the stored login; it has been dropped.
+                    return await self.async_step_names_signin(errors=errors)
+                return self._logbook_form(errors, typed=user_input)
+            await self._async_apply_boxes(link, changes)
+            return self._save_logbook(self._logbook_on)
+        self._logbook_on = None
+        self._held_changes = {}
+        self._result = ""
+        return self._logbook_form()
+
+    async def async_step_logbook_credentials(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """`logbook` on a lock that names by credential: the same step, with
+        its PINs, fingerprints, eBadges and RFID cards, not people (owner,
         2026-11-25: a user of such a lock never meets the app's people)."""
-        return await self.async_step_names(user_input)
+        return await self.async_step_logbook(user_input)
 
     async def async_step_names_signin_credentials(
         self, user_input: dict[str, Any] | None = None,
         errors: dict[str, str] | None = None,
-    ) -> ConfigFlowResult:
+    ) -> SubentryFlowResult:
         """`names_signin` on a lock that names by credential (its own text)."""
         return await self.async_step_names_signin(user_input, errors)
 
     def _names_by_credential(self) -> bool:
-        """Whether this lock names by credential (rework #51). Known once the
-        lock's status has been read since Home Assistant started
-        (`link.credential_names`); until then the people's text is shown."""
-        runtime = getattr(self.config_entry, "runtime_data", None)
-        link = getattr(runtime, "link", None)
-        return getattr(link, "credential_names", None) is not None
+        """Whether this lock names by credential (rework #51): its
+        capabilities when known, else whether its credentials' store holds a
+        label (`names_by_credential_now`, rework #108)."""
+        return names_by_credential_now(self._link())
+
+    def _logbook_current(self) -> bool:
+        if getattr(self, "_logbook_on", None) is not None:
+            return bool(self._logbook_on)
+        return bool(self._get_entry().options.get(CONF_LOGBOOK, DEFAULT_LOGBOOK))
+
+    async def async_step_logbook_switch_only(
+        self, user_input: dict[str, Any] | None = None,
+    ) -> SubentryFlowResult:
+        """Set the Logbook switch while the lock's names are unavailable."""
+        if user_input is not None:
+            return self._save_logbook(bool(user_input.get(CONF_LOGBOOK, DEFAULT_LOGBOOK)))
+        return self.async_show_form(
+            step_id="logbook_switch_only",
+            data_schema=vol.Schema({
+                vol.Required(CONF_LOGBOOK, default=bool(self._get_entry().options.get(
+                    CONF_LOGBOOK, DEFAULT_LOGBOOK))): bool}),
+            description_placeholders={"lock_name": self._get_entry().title})
+
+    def _logbook_form(self, errors: dict[str, str] | None = None, *,
+                      typed: Mapping[str, Any] | None = None) -> SubentryFlowResult:
+        """The page. Drawn from the stores (the boxes' slots kept on `self`
+        for the Submit), or again after an error with what the user typed."""
+        link = self._link()
+        by_credential = self._names_by_credential()
+        if typed is None or not getattr(self, "_slots", None):
+            self._slots, self._more = _logbook_boxes(link, by_credential)
+            self._slots_credential = by_credential
+        by_credential = self._slots_credential
+        boxes = self._slots
+        schema: dict[Any, Any] = {
+            vol.Required(CONF_LOGBOOK, default=self._logbook_current()): bool,
+            vol.Optional("sync", default=False): bool,
+        }
+        labels: dict[str, str] = {}
+        helps: dict[str, str] = {}
+        more: dict[str, str] = {}
+        for sec in _LOGBOOK_SECTIONS if by_credential else ("people",):
+            rows = [(key, box) for (s, key), box in boxes.items() if s == sec]
+            if not rows:
+                continue
+            given = (typed or {}).get(sec) or {}
+            inside = {}
+            for key, box in rows:
+                text = given.get(key, "") if typed is not None else box.drawn
+                inside[vol.Optional(key, description={"suggested_value": text})] = str
+                labels[f"{sec}_l{key[1:]}"] = box.label
+                helps[f"{sec}_h{key[1:]}"] = box.help
+            if getattr(self, "_more", {}).get(sec):
+                more[sec] = self._more[sec]
+            schema[vol.Required(sec)] = section(vol.Schema(inside), {"collapsed": False})
+        placeholders = _logbook_placeholders(labels, helps, _LOGBOOK_SECTIONS
+                                             if by_credential else ("people",), more,
+                                             first_section=next((sec for sec, _ in boxes), None))
+        placeholders["result"] = getattr(self, "_result", "") or ""
+        placeholders["when"] = ""
+        placeholders["lock_name"] = self._get_entry().title
+        return self.async_show_form(
+            step_id="logbook_credentials" if by_credential else "logbook",
+            data_schema=vol.Schema(schema), errors=errors or {},
+            description_placeholders=placeholders)
+
+    def _changed_boxes(self, user_input: Mapping[str, Any]) -> dict[tuple[str, int], str]:
+        """The boxes whose text differs from what they were drawn with:
+        `(kind, key) -> text`, stripped (empty clears the user's name)."""
+        changes: dict[tuple[str, int], str] = {}
+        for (sec, key), box in (getattr(self, "_slots", None) or {}).items():
+            part = user_input.get(sec)
+            if not isinstance(part, Mapping):
+                continue
+            text = str(part.get(key, "") or "").strip()
+            if text != box.drawn:
+                changes[(box.kind, box.key)] = text
+        return changes
+
+    async def _async_apply_boxes(self, link: Any,
+                                 changes: dict[tuple[str, int], str]) -> None:
+        """Save the changed boxes on top of Lockly's names (`NameEdits`), rename
+        everywhere (`name_rename`) and tell the entities."""
+        edits = getattr(link, "name_edits", None)
+        if edits is None or not changes:
+            return
+        people = link.user_names_store
+        credentials = getattr(link, "credential_names_store", None)
+
+        def shown(kind: str, key: int) -> str | None:
+            if kind == "people":
+                return people.names.get(key)
+            return credentials.shown_name(kind, key) if credentials is not None else None
+
+        def lockly(kind: str, key: int) -> str | None:
+            if kind == "people":
+                return people.lockly_names.get(key)
+            return credentials.lockly_label(kind, key) if credentials is not None else None
+
+        changed = await edits.async_set(changes, shown, lockly)
+        name_rename.async_apply_renames(
+            self.hass, [(old, new) for _kind, _key, old, new in changed], link.logs)
+        link.notify_listeners()
 
     async def async_step_names_signin(
         self, user_input: dict[str, Any] | None = None,
         errors: dict[str, str] | None = None,
-    ) -> ConfigFlowResult:
-        """Sign in with a typed password; on success the login is stored.
+    ) -> SubentryFlowResult:
+        """Sign in with a typed password; on success the login is stored, the
+        names are read and the Logbook page is drawn again.
 
         The password is hashed at once and only the hash is kept, beside the
         email, exactly as the config flow does.
@@ -1287,7 +1985,7 @@ class LocklyOptionsFlow(OptionsFlow):
             )
             if result is not None:
                 return result
-        email = self.config_entry.data.get(CONF_EMAIL)
+        email = self._get_entry().data.get(CONF_EMAIL)
         return self.async_show_form(
             step_id=("names_signin_credentials" if self._names_by_credential()
                      else "names_signin"),
@@ -1300,228 +1998,88 @@ class LocklyOptionsFlow(OptionsFlow):
 
     async def _async_names_with(
         self, email: str, password_hash: str, *, typed: bool
-    ) -> tuple[ConfigFlowResult | None, dict[str, str]]:
-        """Fetch and replace: the finished result, or None and the errors."""
-        runtime = getattr(self.config_entry, "runtime_data", None)
+    ) -> tuple[SubentryFlowResult | None, dict[str, str]]:
+        """Sync (`names_sync`), then the boxes changed at the Submit: the page
+        drawn again with what was read, or None and the errors."""
+        entry = self._get_entry()
+        runtime = getattr(entry, "runtime_data", None)
         link = getattr(runtime, "link", None)
         store = link.user_names_store if link is not None else None
         if store is None:
             return None, {"base": "not_loaded"}
         tokens = getattr(runtime, "tokens", None)
-        errors, count = await self._async_fetch_names(
-            email, password_hash, store, typed, tokens,
-            credentials=getattr(link, "credential_names", None))
-        if errors:
-            return None, errors
-        if typed:
+        if account_storage_pending(self.hass):
+            try:
+                await accounts(self.hass).async_load()
+            except AccountStorageError:
+                return None, {"base": "account_storage"}
+        manager = active_accounts(self.hass)
+        key = account_key(email)
+        revision = manager.revision(key) if manager is not None else 0
+        expected = manager.key_for(entry) if manager is not None else None
+        if expected is not None and expected != key:
+            return None, {"base": "account_mismatch"}
+        address = entry.data.get(CONF_ADDRESS)
+        logs = await _async_flow_logs(self.hass, "cloud-names", address)
+        outcome = "no attempt"
+        try:
+            sync = await names_sync.async_sync_names(
+                self.hass, entry, email, password_hash,
+                typed=typed, tokens=tokens, logs=logs)
+            outcome = sync.outcome
+        finally:
+            await logs.async_close(outcome=outcome)
+        if sync.errors:
+            # The app name, the labels or the phones' lists may have moved
+            # before the error (`names_sync._async_apply`): the entities
+            # re-read either way.
+            link.notify_listeners()
+            return None, sync.errors
+        if typed and manager is not None:
+            try:
+                shared = await manager.async_apply(
+                    email, password_hash, sync.verified_locks, expected=expected,
+                    revision=revision,
+                    session=session_record(email, sync.token) if sync.token else None,
+                    complete=sync.membership_complete,
+                )
+            except AccountMismatch:
+                return None, {"base": "account_mismatch"}
+            except SignInChanged:
+                return None, {"base": "account_changed"}
+            except AccountStorageError:
+                return None, {"base": "account_storage"}
+            await _async_log_login_shared(self.hass, address, "names", shared)
+        elif typed:
             # The account this lock was on before the typed sign-in: if that
             # is another one, its saved token goes once no lock is left on it.
-            left = self.config_entry.data.get(CONF_EMAIL)
-            shared = async_store_login(self.hass, self.config_entry, email, password_hash)
-            await _async_log_login_shared(
-                self.hass, self.config_entry.data.get(CONF_ADDRESS), "names", shared)
+            left = entry.data.get(CONF_EMAIL)
+            shared = async_store_login(self.hass, entry, email, password_hash)
+            await _async_log_login_shared(self.hass, address, "names", shared)
             if left and account_key(left) != account_key(email):
                 # Forgotten on the old account's Cloud Notifications device
                 # first (rework #49), signed with that account's token.
                 await fcm_hub.async_forget_left(
-                    self.hass, self.config_entry.entry_id, left,
-                    self.config_entry.data.get(CONF_LOCK_UUID))
+                    self.hass, entry.entry_id, left, entry.data.get(CONF_LOCK_UUID))
                 await async_drop_account_token(self.hass, left)
+        # The boxes changed at this Submit, on top of what was read: the
+        # typing is the newest change.
+        await self._async_apply_boxes(link, getattr(self, "_held_changes", {}) or {})
+        self._held_changes = {}
         link.notify_listeners()
-        if isinstance(count, dict):
-            # A lock that names by credential counts its labels, not people.
-            return self.async_abort(
-                reason="credential_names_updated",
-                description_placeholders={
-                    "pins": str(count.get("pin", 0)),
-                    "fingerprints": str(count.get("fingerprint", 0)),
-                    "ebadges": str(count.get("ebadge", 0)),
-                    "rfid_cards": str(count.get("card", 0))},
-            ), {}
-        return self.async_abort(
-            reason="names_updated", description_placeholders={"count": str(count)}
-        ), {}
-
-    async def _async_fetch_names(
-        self, email: str, password_hash: str, store: Any, typed: bool,
-        tokens: Any = None, credentials: Any = None,
-    ) -> tuple[dict[str, str], Any]:
-        """Fetch, find this entry's lock, apply its app name, replace the stored list with its people. Errors, count.
-
-        The app name is applied as soon as the lock is found, so a roster that
-        cannot be read still leaves the new name in place.
-
-        `credentials` is `link.credential_names`: on a lock that names by
-        credential the labels are what the step reads, so it fails only when
-        they cannot be read, succeeds when only the people cannot (they then
-        stay as stored), and gives the counts per kind instead of people.
-
-        The stored login goes through the entry's shared token (`tokens`), so
-        it signs in only when that token is missing or refused (an expired one is
-        used until refused, owner 2026-10-19).
-        A stored login the server refuses is dropped by the cache and raised
-        in Repairs (`account.async_reject_login`), never retried. A typed one
-        signs in itself, and on success its token becomes the shared one; if
-        it is refused, that is just an error on the form.
-        """
-        logs = await _async_flow_logs(self.hass, "cloud-names",
-                                      self.config_entry.data.get(CONF_ADDRESS))
-        mine = str(self.config_entry.data.get(CONF_LOCK_UUID, "")).lower().replace(":", "")
-        login = "typed" if typed else "stored"
-        outcome = "no attempt"
-        try:
-            logs("signin_attempt", account_chars=len(email), login=login,
-                 shared_token=not typed and tokens is not None)
-            session = async_get_clientsession(self.hass)
-            typed_token = None
-            if typed or tokens is None:
-                typed_token = await async_login_hashed(session, email, password_hash)
-                locks = await async_fetch_account_with_token(session, typed_token, email)
-            else:
-                locks = await tokens.async_call(
-                    lambda token: async_fetch_account_with_token(session, token, email))
-        except LoginRejected as err:
-            outcome = "rejected"
-            logs("stored_login_rejected", cod=getattr(err.__cause__, "cod", None))
-            return {"base": "stored_login_rejected"}, 0
-        except NoStoredLogin:
-            outcome = "no stored login"
-            logs("failed", error="NoStoredLogin", detail="no stored login")
-            return {"base": "cloud_unreachable"}, 0
-        except CloudAuthError as err:
-            outcome = "rejected"
-            logs("rejected", error=str(err), login=login, step=err.step)
-            if not typed and err.step == STEP_LOGIN:
-                dropped = async_reject_login(
-                    self.hass, self.config_entry, err.cod, password_hash,
-                    email=email)
-                logs("stored_login_rejected", cod=err.cod, locks_dropped=dropped)
-                return {"base": "stored_login_rejected"}, 0
-            if not typed:
-                # The sign-in itself worked; a later call refused. That says
-                # nothing about the stored credentials, so they are kept.
-                return {"base": "cloud_unreachable"}, 0
-            return {"base": "cloud_auth"}, 0
-        except (CloudError, TimeoutError, OSError) as err:
-            outcome = "unreachable"
-            logs("failed", error=type(err).__name__, detail=str(err))
-            return {"base": "cloud_unreachable"}, 0
-        else:
-            lock = next((lk for lk in locks if lk.uuid_hex.replace(":", "") == mine), None)
-            if lock is None:
-                outcome = "lock not on this account"
-                logs("lock_not_found", locks=len(locks))
-                return {"base": "names_lock_not_found"}, 0
-            # Every later sign-in refreshes how the lock reaches Lockly. The
-            # names step ends without a reload, and the update listener
-            # applies nothing for a data update, so the lock stays connected.
-            changes = facts_changes(self.config_entry.data, lock_facts(lock, locks))
-            if changes:
-                self.hass.config_entries.async_update_entry(
-                    self.config_entry,
-                    data={**self.config_entry.data, **lock_facts(lock, locks)})
-                logs("lock_route_changed", source="options", changes=changes)
-            # The lock's name in the app: `link.name` and both devices follow
-            # it at once, the card's title only while it is still one we set
-            # (`lock_name.py`); no reload.
-            await async_apply_app_name(
-                self.hass, self.config_entry, lock.name, source="options", logs=logs)
-            # The PINs, fingerprints, eBadges and RFID cards ride on the same
-            # device list (rework #51, #54): refreshed whether or not the roster
-            # reads.
-            runtime = getattr(self.config_entry, "runtime_data", None)
-            link = getattr(runtime, "link", None)
-            cred_store = getattr(link, "credential_names_store", None)
-            counts = None
-            if cred_store is not None and lock.credentials is not None:
-                counts, cred_dropped = await cred_store.async_replace(lock.credentials)
-                # Counts and slots only; never a label.
-                logs("credential_names_fetched", source="options", counts=counts,
-                     slots={kind: [c.slot for c in lock.credentials if c.kind == kind]
-                            for kind in CREDENTIAL_KINDS},
-                     dropped=cred_dropped, skipped=lock.credentials_skipped)
-            if credentials is not None and lock.credentials is None:
-                outcome = "credentials unreadable"
-                logs("credentials_unreadable")
-                return {"base": "credential_names_unreadable"}, 0
-            if lock.user_names is None:
-                logs("roster_unreadable")
-                if credentials is None:
-                    outcome = "roster unreadable"
-                    return {"base": "names_unreadable"}, 0
-            else:
-                count, dropped = await store.async_replace(
-                    (person.user_id, person.first, person.last)
-                    for person in lock.user_names
-                )
-                outcome = f"{count} people"
-                # Ids and counts only; a household's names are not logs material.
-                logs("user_names_fetched", source="options", people=count,
-                     ids=[person.user_id for person in lock.user_names], dropped=dropped)
-            if credentials is not None:
-                # `counts` is what `async_replace` kept; an empty registry
-                # changes nothing and counts what is stored.
-                count = counts if counts else {
-                    kind: len(table) for kind, table in cred_store.tables.items()}
-                outcome = "credentials " + ", ".join(
-                    f"{kind} {n}" for kind, n in sorted(count.items()))
-            if typed:
-                logs("login_stored")
-                if tokens is not None and typed_token is not None:
-                    await tokens.async_adopt(typed_token, email=email)
-            return {}, count
-        finally:
-            await logs.async_close(outcome=outcome)
-
-    async def async_step_door_contact(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Which Home Assistant binary sensor is on this door, if any.
-
-        Leaving it empty clears the setting: the selector omits the key, and
-        `_save` is told to drop it rather than merge it, so "none" is storable.
-        The current contact is a suggested value, not a default: Home
-        Assistant runs the schema over what the form sent, and a default
-        would put the cleared contact straight back.
-        The lock's own door bits are not offered -- the wired one reads 1 with
-        nothing fitted.
-        """
-        if user_input is not None:
-            return self._save(user_input, clear=(CONF_DOOR_CONTACT,))
-        current = self.config_entry.options.get(CONF_DOOR_CONTACT)
-        schema = {
-            vol.Optional(
-                CONF_DOOR_CONTACT,
-                **suggesting(current),
-            ): selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    domain="binary_sensor",
-                    device_class=list(DOOR_CONTACT_DEVICE_CLASSES),
-                )
-            )
-        }
-        return self.async_show_form(
-            step_id="door_contact", data_schema=vol.Schema(schema)
-        )
+        self._result = _sync_result_line(sync)
+        self._slots = {}
+        return self._logbook_form(), {}
 
     def _link(self) -> Any:
-        return getattr(getattr(self.config_entry, "runtime_data", None), "link", None)
+        return getattr(getattr(self._get_entry(), "runtime_data", None), "link", None)
 
-    def _save(self, user_input: dict[str, Any],
-              clear: tuple[str, ...] = ()) -> ConfigFlowResult:
-        """Merge, never replace.
-
-        `async_create_entry` writes the whole options dict, and each step edits
-        one key, so writing `user_input` alone would silently drop the other
-        step's setting. `clear` names keys that this step owns and that an
-        empty answer removes -- an optional selector left blank omits its key,
-        and merging alone could never store "none".
-        """
-        merged = dict(self.config_entry.options)
-        for key in clear:
-            merged.pop(key, None)
-        merged.update(user_input)
-        return self.async_create_entry(data=merged)
+    def _save_logbook(self, enabled: bool) -> SubentryFlowResult:
+        """Save the lock option through its live update listener."""
+        entry = self._get_entry()
+        self.hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_LOGBOOK: enabled})
+        return self.async_abort(reason="logbook_saved")
 
 
 # ── The Paddock's phones: their notifications ────────────────────────────────
@@ -1532,12 +2090,13 @@ presence sensor, a toggle or a switch (owner, 2026-12-13)."""
 
 
 class PaddockPhoneFlow(ConfigSubentryFlow):
-    """*Add phone* on the Paddock's row, and the gear of every phone on it:
-    one form, the phone's notification rules (rework #107; owner,
-    2026-12-12). *Add phone* also names the phone, and makes a phone with no
-    key: it gets notifications and is listened for by nothing. The gear has
-    no name field (Rename is Home Assistant's) and keeps every other key of
-    the phone, a tracked phone's key included.
+    """*Add phone* on the Paddock's row, and the gear of every phone on it
+    (rework #107; owner, 2026-12-12). *Add phone* asks for the phone's name
+    only and makes a phone with no key and no notification rules: it gets no
+    notification until its gear sets them, and is listened for by nothing.
+    The gear is the one form for the phone's notification rules; it has no
+    name field (Rename is Home Assistant's) and keeps every other key of the
+    phone, a tracked phone's key included.
 
     The rules are stored as the phone's `notify` (`notify_phones.cleaned`)
     and read by Dispatch at each send, so a change applies with nothing
@@ -1548,23 +2107,20 @@ class PaddockPhoneFlow(ConfigSubentryFlow):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        """*Add phone*: the name only. The phone is made with its id and no
+        `notify`, the shape a Sidecar's pairing makes too; its gear sets the
+        notification rules."""
         entry = self._get_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
             name = str(user_input.get(CONF_NAME) or "").strip()
             if (err := name_error(name, [s.title for s in phones(entry)])) is not None:
                 errors[CONF_NAME] = err
-            errors.update(self._rule_errors(entry, user_input, None))
             if not errors:
-                return self.async_create_entry(
-                    title=name,
-                    data={CONF_PHONE_ID: uuid4().hex,
-                          notify_phones.CONF_NOTIFY: notify_phones.cleaned(
-                              user_input, [e.entry_id for e in self._locks()])})
-        shown = dict(user_input) if user_input is not None else {
-            notify_phones.ACTIONS: list(notify_phones.ACTION_CHOICES)}
-        return self.async_show_form(step_id="user", data_schema=self._schema(shown, name=True),
-                                    errors=errors)
+                return self.async_create_entry(title=name, data={CONF_PHONE_ID: uuid4().hex})
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({
+            vol.Required(CONF_NAME, default=str((user_input or {}).get(CONF_NAME) or "")): str,
+        }), errors=errors)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -1581,7 +2137,8 @@ class PaddockPhoneFlow(ConfigSubentryFlow):
                         [e.entry_id for e in self._locks()])})
         shown = dict(user_input) if user_input is not None else self._stored(sub)
         return self.async_show_form(step_id="reconfigure", data_schema=self._schema(shown),
-                                    errors=errors)
+                                    errors=errors,
+                                    description_placeholders={"phone_name": sub.title})
 
     @staticmethod
     def _keep_hidden_methods(sub: Any, user_input: dict[str, Any]) -> dict[str, Any]:
@@ -1618,7 +2175,7 @@ class PaddockPhoneFlow(ConfigSubentryFlow):
         return shown
 
     def _rule_errors(self, entry: Any, user_input: Mapping[str, Any],
-                     own_id: str | None) -> dict[str, str]:
+                     own_id: str) -> dict[str, str]:
         """The checks at Submit: a home entity with "Only when away" and a
         phone to send to; one notify entity per phone; a direction ticked."""
         errors: dict[str, str] = {}
@@ -1653,8 +2210,8 @@ class PaddockPhoneFlow(ConfigSubentryFlow):
         return [selector.SelectOptionDict(value=NO_NAME, label="No name"),
                 *(selector.SelectOptionDict(value=n, label=n) for n in found)]
 
-    def _schema(self, shown: Mapping[str, Any], *, name: bool = False) -> vol.Schema:
-        """The one form, for *Add phone* (`name`) and the gear. A select
+    def _schema(self, shown: Mapping[str, Any]) -> vol.Schema:
+        """The gear's form, the phone's notification rules. A select
         refuses a value that is not among its options, so the locks and the
         methods shown are first cut to what is offered now."""
         locks = self._locks()
@@ -1665,8 +2222,6 @@ class PaddockPhoneFlow(ConfigSubentryFlow):
         picked_methods = [m for m in listed(shown.get(notify_phones.METHODS_KEY))
                           if m in methods]
         fields: dict[Any, Any] = {}
-        if name:
-            fields[vol.Required(CONF_NAME, default=str(shown.get(CONF_NAME) or ""))] = str
         fields[vol.Optional(notify_phones.TO, **suggesting(shown.get(notify_phones.TO)))] = (
             selector.EntitySelector(selector.EntitySelectorConfig(
                 filter={"integration": "mobile_app", "domain": "notify"})))

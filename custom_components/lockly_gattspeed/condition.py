@@ -1,14 +1,18 @@
-"""The automation editor's Lockly conditions, type D (owner, 2026-12-10: four
-types to try, each labelled with its letter).
+"""The automation editor's Lockly conditions (owner, 2026-12-10).
 
-- "Lock was last used by": true when every chosen lock's "Last used by"
+- "Lockly last operator": true when every chosen lock's "Last operator"
   sensor names a person chosen (*Who*), and, when *How* is chosen, the way
   it was used.
-- "Phone is home": true when every chosen phone's Paddock tracker is home.
+- "Lockly phone home/away": true when the chosen phone's Paddock tracker is
+  what was chosen, home or away. One phone each (owner, 2026-12-22): more
+  phones are more conditions, joined with Home Assistant's own blocks. An
+  unknown or unavailable tracker is neither.
 
-Only this integration's "Last used by" sensors and Paddock trackers among
-the target count; a target holding none of them is false. A thin shell on
-purpose: the matching is `automation_feed.state_matches`.
+Only this integration's "Last operator" sensors and Paddock trackers count;
+a choice holding none of them is false. The sensor is a
+diagnostic entity, which Home Assistant leaves out of a device or area target
+unless asked (`primary_entities_only`, here and in `conditions.yaml`). A thin
+shell on purpose: the matching is `automation_feed.state_matches`.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from typing import Any
 
 import probatio
 
-from homeassistant.const import CONF_OPTIONS, CONF_TARGET
+from homeassistant.const import CONF_ENTITY_ID, CONF_OPTIONS, CONF_TARGET
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.condition import Condition
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
@@ -31,7 +35,7 @@ def _schema(options: dict) -> probatio.Schema:
                             probatio.Required(CONF_OPTIONS, default={}): options})
 
 
-class _TypeD(Condition):
+class _LocklyCondition(Condition):
     """True when every chosen entity of ours matches."""
 
     domain = ""
@@ -58,13 +62,14 @@ class _TypeD(Condition):
                 and str(entry.unique_id).endswith(self.unique_suffix))
 
     def _async_check(self, **kwargs: Any) -> bool:
-        picked = async_extract_referenced_entity_ids(self._hass, TargetSelection(self._target))
+        picked = async_extract_referenced_entity_ids(self._hass, TargetSelection(self._target),
+                                                     primary_entities_only=False)
         ids = [e for e in picked.referenced | picked.indirectly_referenced if self._ours(e)]
         states = [self._hass.states.get(e) for e in ids]
         return bool(states) and all(s is not None and self._ok(s) for s in states)
 
 
-class LastUsedBy(_TypeD):
+class LastUsedBy(_LocklyCondition):
     domain = "sensor"
     unique_suffix = "_last_used_by"
     schema = _schema({probatio.Required("person"): probatio.Any(cv.string, [str]),
@@ -74,12 +79,31 @@ class LastUsedBy(_TypeD):
         return state_matches(state.state, state.attributes, self._options)
 
 
-class PhoneHome(_TypeD):
+def _one_phone(config: dict) -> dict:
+    """The chosen phone as the target the check reads. A condition saved
+    before the phone had a field of its own carries a target instead."""
+    if phone := config[CONF_OPTIONS].get("phone"):
+        return {**config, CONF_TARGET: {CONF_ENTITY_ID: [phone]}}
+    if not config.get(CONF_TARGET):
+        raise probatio.Invalid("Choose a phone.")
+    return config
+
+
+class PhoneHome(_LocklyCondition):
+    """The key stays `phone_home`, and no choice means home, for automations
+    saved when that was all it could check (rework #120)."""
+
     domain = "device_tracker"
     unique_suffix = "-presence"
+    schema = probatio.All(probatio.Schema({
+        probatio.Optional(CONF_TARGET): cv.TARGET_FIELDS,
+        probatio.Required(CONF_OPTIONS, default={}): {
+            probatio.Optional("phone"): cv.entity_id,
+            probatio.Optional("state", default="home"): probatio.In(["home", "not_home"]),
+        }}), _one_phone)
 
     def _ok(self, state: Any) -> bool:
-        return state.state == "home"
+        return state.state == self._options.get("state", "home")
 
 
 async def async_get_conditions(hass: Any) -> dict[str, type[Condition]]:

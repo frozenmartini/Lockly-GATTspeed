@@ -32,7 +32,7 @@ def door_lock(hass: HomeAssistant, board: str) -> tuple[str | None, Any]:
     """A door board's canonical source, and the lock on that board's card
     (its *Lock*, `watched()`), or None for either: the lock a press at that
     board would act on. One helper for `_act_at_door` and the presses'
-    hand-over to the automation types (`paddock._press_handover`, plan
+    hand-over to the automation trigger (`paddock._press_handover`, plan
     2026-12-11, 2.3)."""
     from .auto_unlock_guard import canonical_source
 

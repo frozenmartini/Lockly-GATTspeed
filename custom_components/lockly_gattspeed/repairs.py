@@ -23,6 +23,8 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from . import fcm_hub
+from .account import ACCOUNT_ISSUE_PREFIX
+from .account_repair import AccountSignInRepairFlow
 from .fcm_notice import FCM_MISSING_ISSUE
 from .push_notice import off_words
 
@@ -148,6 +150,8 @@ class FcmMissingRepairFlow(_EntryRepairFlow):
 async def async_create_fix_flow(hass: HomeAssistant, issue_id: str,
                                 data: dict[str, Any] | None) -> RepairsFlow:
     """Home Assistant's entry point for a fixable issue of this domain."""
+    if issue_id.startswith(ACCOUNT_ISSUE_PREFIX):
+        return AccountSignInRepairFlow(issue_id.removeprefix(ACCOUNT_ISSUE_PREFIX))
     entry_id = (data or {}).get("entry_id")
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     if entry is None:

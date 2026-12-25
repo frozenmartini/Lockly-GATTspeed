@@ -32,26 +32,29 @@ When you add your lock, GATTspeed fetches its codes from your Lockly account. Ho
 
 - The entry holds the lock's Bluetooth address and Bluetooth name, along with the **master code, the lock's identifier and the house code**.
 - It records which Lockly home the lock belongs to and the name it has in the Lockly app. Four other details come from your account. They tell GATTspeed which model you have, what kind of hub it has, whether Wi-Fi is set up on the lock and whether another lock shares its name.
-- It keeps your Lockly **email** address and a **hash of your password**. The hash is a scrambled form of your password. Lockly accepts the hash itself as a sign-in, so treat it like a password. Home Assistant keeps the hash until Lockly refuses it. It never stores the password itself.
 
-The lock's settings record which [door contact](settings.md#door-contact-sensor) you use, the Home Assistant auto-lock delay, whether [Cloud Notifications](how-it-works.md#cloud-notifications) are on, which phones you chose for notifications and whether the [Report Log](#diagnostics-and-the-report-log) is on.
+If you select [**Remember my Lockly sign-in**](settings.md#account-settings), GATTspeed saves your email address and a reusable password hash for the account. It discards the password you typed. Treat the hash like a password because Lockly accepts it for sign-in.
 
-Home Assistant stores people's names (newer-command locks) and credential labels (older-command locks) separately. It also keeps track of where GATTspeed last read the lock's activity log and which Bluetooth radio connected fastest. Other separate records hold the Cloud Notifications registration and the Lockly sign-in token that all your locks on the account share. When you [remove a lock](install-and-setup.md#removing-a-lock), GATTspeed deletes that lock's records. The shared token and the registration go only with the last lock on the account.
+With **Remember my Lockly sign-in** off, GATTspeed can still keep your email address and session token for cloud updates. It doesn’t keep a reusable password hash.
+
+The lock's settings record which [door contact](settings.md#door-contact-sensor) you use, the Home Assistant auto-lock delay, whether [Cloud Notifications](how-it-works.md#cloud-notifications) are on, and whether the [Report Log](#diagnostics-and-the-report-log) is on. You choose which locks notify each phone in the [Paddock](settings.md#phone-notifications-the-paddock).
+
+Home Assistant stores people's names (newer-command locks) and credential labels (older-command locks) separately. GATTspeed keeps the names you type in **Logbook** separately from the names it reads from Lockly. It also remembers up to ten distinct former names for each person or slot. It keeps track of where GATTspeed last read the lock's activity log and which Bluetooth radio connected fastest. Other separate records hold the Cloud Notifications registration and the Lockly sign-in token that all your locks on the account share. When you [remove a lock](install-and-setup.md#removing-a-lock), GATTspeed deletes that lock's records. Removing the last lock on an account also removes its saved sign-in, session and Cloud Notifications registration from Home Assistant.
 
 GATTspeed writes Report Log files in `<config>/lockly_gattspeed/reports/` only while you have the Report Log switched on. It never sends these files anywhere.
 
 Home Assistant controls where it stores its configuration and whether that is encrypted.
 
-**Your Lockly sign-in token.** When you sign in, Lockly issues a sign-in token that lasts 24 hours. GATTspeed saves the token and continues to use it even after it expires. Only when a Lockly server refuses the token does GATTspeed sign in again with your stored password hash. Restarting Home Assistant alone does not trigger a sign-in.
+**Your Lockly sign-in token.** Lockly issues a session token that lasts 24 hours. With **Remember my Lockly sign-in** off, GATTspeed can keep using that session for cloud updates past its expiry while an enabled lock on the account needs it. If Lockly refuses the session, GATTspeed clears it. Restarting Home Assistant alone doesn’t trigger a new sign-in.
 
 ## What is sent to Lockly, and when
 
-GATTspeed contacts Lockly only to sign in, to fetch your lock's codes and its people's names or credential labels, and to manage Cloud Notifications if you leave them on.
+GATTspeed contacts Lockly only to sign in, to fetch your lock's codes and its people's names or credential labels, and to manage Cloud Notifications if you turn them on.
 
 | When | What GATTspeed sends to Lockly or Google |
 |---|---|
-| You add a lock, sign in again or use **Sync names from the Lockly app**, or GATTspeed fetches the codes again. | To sign in, GATTspeed sends your email address and password hash, both encrypted the same way as in the Lockly app. It sends your email address to request the list of locks on your account. For each lock, it sends the lock's identifier and your account's user ID to request the credentials and the list of people on that lock. |
-| Lockly refuses the token, or GATTspeed has no stored token. | GATTspeed signs in with the stored password hash. If Lockly refuses that sign-in, GATTspeed never tries it again until you sign in. |
+| You add a lock, sign in again or turn on **Import names from Lockly** in [**Logbook**](settings.md#logbook) and press **Submit**, or GATTspeed fetches the codes again. | When it needs to sign in, GATTspeed sends your email address and password hash, both encrypted the same way as in the Lockly app. It sends your email address to request the account's lock list, which includes any credential labels Lockly supplies. To request a lock's list of people, it sends the lock's identifier and your account's user ID. Names you type in Home Assistant stay there. |
+| Lockly refuses the token or GATTspeed needs a new session. | If you saved your sign-in, GATTspeed can sign in again with the password hash. If Lockly refuses that sign-in, GATTspeed stops trying. Without a saved sign-in, you’ll need to sign in again yourself. |
 | Cloud Notifications starts. | GATTspeed opens one listen-only connection to Lockly's MQTT server for the lock status pushes. Once signed in, it sends only small messages to keep the connection open. It cannot send anything else or subscribe to anything else on that connection. |
 | Cloud Notifications starts for the first time, starts with a new token or starts after its stored data has been cleared. | GATTspeed registers with Google's FCM server first. It then registers the device with Lockly, requests the list of channels and sends one request to add each lock. |
 | Home Assistant restarts or a lock reloads. | Once registered, GATTspeed skips both sign-in and registration. If Cloud Notifications are on, it reopens the listen-only connection and checks in with Google's FCM server using the saved registration. |
@@ -82,7 +85,7 @@ The file still shows your lock's model, the kind of hub and whether Wi-Fi is set
 
 Each lock has a **Report Log** switch. When you turn it on, GATTspeed writes a file you can attach to a GitHub issue when [reporting a problem](troubleshooting-and-limits.md#reporting-a-problem). GATTspeed hides identifying details before it writes them to the file.
 
-- For Home Assistant users and people on the lock, the report keeps the first letter of each word in the name and replaces the rest with `x`. For example, "Mary" becomes "Mxxx". It treats PIN, fingerprint, card and eBadge names the same way.
+- For Home Assistant users and people on the lock, the report keeps the first letter of each word in the name and replaces the rest with `x`. For example, "Mary" becomes "Mxxx". It treats PIN, fingerprint, card and eBadge names the same way. This masking also covers the names you type in **Logbook** and the former names GATTspeed keeps.
 - The report identifies your lock by its model and a number. The name you gave it never appears.
 - A Home Assistant entity ID keeps only its kind, such as `lock`. The rest of the ID is hidden.
 - A Bluetooth address keeps only its first two and last two characters. In an email address, each word keeps its first letter, so `jane.doe@example.com` becomes `jxxx.dxx@exxxxxx.cxx`.

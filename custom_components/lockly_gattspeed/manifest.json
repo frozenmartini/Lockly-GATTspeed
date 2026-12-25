@@ -33,7 +33,8 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "bluetooth_adapters"
+    "bluetooth_adapters",
+    "http"
   ],
   "documentation": "https://github.com/frozenmartini/lockly-gattspeed",
   "integration_type": "device",

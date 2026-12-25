@@ -112,6 +112,12 @@ class ActivityMixin:
         self._user_names: UserNames | None = None
         self._credential_names: Any = None
         """The lock's `CredentialNames` (rework #51), set at setup."""
+        self._name_edits: Any = None
+        """The names the user typed on the Logbook page (`NameEdits`, rework
+        #108), set at setup."""
+        self.logbook_on = True
+        """The lock's *Logbook* switch (`CONF_LOGBOOK`, rework #108), read at
+        setup and applied live (`_LiveOptions`); `logbook_eligibility` asks it."""
         self.backlog: list[dict] = []
         """Records before the first cursor, lock-local, for diagnostics only."""
         self._started_at = datetime.now(timezone.utc)
@@ -172,6 +178,31 @@ class ActivityMixin:
     def credential_names_store(self) -> Any:
         """The persisted store itself, for whoever is *writing* the labels."""
         return self._credential_names
+
+    def set_name_edits(self, edits: Any) -> None:
+        self._name_edits = edits
+
+    @property
+    def name_edits(self) -> Any:
+        """The names the user typed on the Logbook page (`NameEdits`), or None."""
+        return self._name_edits
+
+    def former_names(self, slot: str | None) -> list[str]:
+        """The names a slot (`activity.slot_key`: `pin_3`, `person_2`) showed
+        before, less every name a person or slot on any loaded lock shows now:
+        a newer owner of a name wins (rework #108, owner 2026-12-13). What an
+        automation's saved *Who* and a phone's list still match."""
+        from .activity import parse_slot
+        from .name_rename import shown_names
+
+        found = parse_slot(slot)
+        if found is None or self._name_edits is None:
+            return []
+        former = self._name_edits.former(*found)
+        if not former:
+            return []
+        shown = shown_names(self.hass)
+        return [name for name in former if name not in shown]
 
     def person_or_phone(self, phone: str | None) -> str | None:
         """Who an Auto Unlock row names for a Paddock phone (owner, 2026-11-12):
@@ -805,3 +836,16 @@ class ActivityMixin:
                       note="no log answer; the next door change reads again")
         finally:
             await self._end_work("door_read")
+
+
+def names_by_credential_now(link: Any) -> bool:
+    """Whether the lock names its records by credential (rework #51), for
+    the Logbook page's layout, its sign-in steps and the names sync (rework
+    #108): the lock's capabilities when known; before the first status
+    read since Home Assistant started, whether its credentials' store holds
+    any label."""
+    caps = getattr(link, "caps", None)
+    if caps is not None:
+        return bool(getattr(caps, "names_by_credential", False))
+    store = getattr(link, "credential_names_store", None)
+    return bool(store is not None and any(getattr(store, "tables", {}).values()))

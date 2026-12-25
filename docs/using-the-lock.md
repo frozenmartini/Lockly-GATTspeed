@@ -217,7 +217,7 @@ You may see Jammed in three situations.
 
 1. If the lock says it couldn't finish a lock command from Home Assistant, your press finishes without an error. GATTspeed reads the bolt and then the lock's log. If the bolt reads unlocked or the read gets no answer, the entity shows Jammed. If the bolt reads locked, there's no jam. There's also no jam if the log shows that someone unlocked the door after the failed lock, for example to free the bolt. In that case, the entity shows Unlocked.
 
-2. If you've set a door contact, it may report that the door opened while the lock entity still shows Locked and nothing has unlocked it. GATTspeed reads the bolt. If it reads locked, nothing changes. If it reads unlocked, GATTspeed checks the log once more. An unlock record means the door was unlocked and GATTspeed hadn't heard about it yet. If there's no unlock record, the entity shows Jammed because the last lock didn't finish. If a read gets no answer, the state stays as it was.
+2. On a newer-command lock, your door contact may report that the door opened while the lock entity still shows **Locked**. If GATTspeed has no record of an unlock, it checks the bolt. If it’s locked, nothing changes. If it’s unlocked, GATTspeed checks the log once more. An unlock record explains why the door opened. Without one, the entity shows **Jammed** because the last attempt to lock didn’t finish. If either read gets no answer, the state stays as it was. On an older-command lock, opening the door never starts this check.
 
 3. If the lock records a jam in its log for a lock command GATTspeed sent, the entity shows Jammed straight away.
 
@@ -244,17 +244,19 @@ When you add a lock, its entities appear in Home Assistant. Home Assistant build
 | **Battery** | It shows the lock's battery level as a percentage. | Always | Diagnostic |
 | **Radio** | It describes the radio that carried your last lock or unlock command. | Always | Diagnostic |
 | **Report Log** | You can turn on this switch to write a file to attach when you [report a problem](troubleshooting-and-limits.md#reporting-a-problem). | Always | Diagnostic |
-| **Logbook** | This sensor shows the newest record of who used the lock. It belongs to a second device. | It appears only once the lock has a Logbook, as described under "The Logbook sensor". | None |
+| **Logbook** | This sensor shows the newest record of who used the lock. It belongs to a second device. | GATTspeed creates it once the Logbook is on and the lock has a feed. Once created, the sensor stays registered. | None |
+| **Last operator** | This sensor shows the name or credential label from the last lock or unlock, or **No name**. It supplies the choices under **Who**. | Always | Diagnostic |
 
-All these entities are enabled when GATTspeed creates them. You may see up to two devices on the page for your lock. They're the lock itself and "<lock name> Logbook".
+All these entities are enabled when GATTspeed creates them. You may see up to two devices on the page for your lock. They're the lock itself and "&lt;lock name&gt; Logbook".
 
-These entities don't exist, on purpose:
+To start an automation when someone locks or unlocks, choose [**Lockly Dispatch Automation**](automations.md). GATTspeed also sends [`lockly_gattspeed_event`](automations.md#the-event-lockly_gattspeed_event) on Home Assistant’s event bus. Existing automations can keep listening for it.
+
+GATTspeed leaves out the following entities.
 
 - You can see signal strength on the setup confirmation screen and in Download diagnostics. GATTspeed has no signal-strength entity because the lock stops announcing itself while connected. An entity would keep showing the same reading.
 - If you want one entity to tell you that the bolt is thrown and the door is closed, combine the lock and your door contact in a template. The lock alone can't reliably tell you both things, so GATTspeed doesn't provide a "secured" entity.
 - Your door contact keeps its own state and history. GATTspeed listens to the contact you choose in the lock's settings and doesn't create a door entity for it.
 - GATTspeed has no hold switch or number entities.
-- Automations receive [the `lockly_gattspeed_event` event](automations.md#the-event-lockly_gattspeed_event) on the Home Assistant event bus. There's no separate event entity.
 
 ### The lock
 
@@ -302,7 +304,7 @@ If you use the Report Log attributes in a template, use the lowercase keys `file
 
 ### The Logbook sensor
 
-You'll find the **Logbook** sensor on a second device called "<lock name> Logbook". Its device page links back to the lock under "connected via". The sensor's state always reads `active`. Keeping that state fixed keeps the sensor visible on the Activity card without adding a line for the sensor itself. GATTspeed updates the attributes once per new record.
+You'll find the **Logbook** sensor on a second device called "&lt;lock name&gt; Logbook". Its device page links back to the lock under "Connected via". While the sensor is available, its state reads `active`. Keeping that state fixed keeps the sensor visible on the Activity card without adding a line for the sensor itself. GATTspeed updates the attributes once per new record.
 
 | Attribute | What it holds |
 |---|---|
@@ -312,22 +314,60 @@ You'll find the **Logbook** sensor on a second device called "<lock name> Logboo
 | `method` | This gives the lock's own name for the kind of record, just as it appears on the lock entity. |
 | `when` | This gives the time the record happened, in UTC. |
 
-The attributes are empty until the first record arrives. Only the newest change a person can see updates them. If an older record arrives late, the attributes keep the newer one. Syncing names later doesn't rewrite them.
+The attributes are empty until the first record arrives. Only the newest change a person can see updates them. If an older record arrives late, the attributes keep the newer one. Editing or importing names later leaves the latest record as it was.
 
-GATTspeed adds the sensor as soon as the lock qualifies for a Logbook. It checks for a [feed](how-it-works.md#how-home-assistant-hears-changes-the-feeds) in the following order.
+GATTspeed adds the **Logbook** sensor when [**Enable Logbook**](settings.md#logbook) is on and the lock has a [feed](how-it-works.md#how-home-assistant-hears-changes-the-feeds). It checks the following sources in order.
 
-1. You've set a door contact.
+1. You’ve chosen a door contact. This counts on both lock families, even though only a newer-command lock reads the activity log in response to door movement.
 2. Your lock is paired to Apple Home.
 3. Cloud Notifications are on and GATTspeed has heard a lock status push of a bolt movement. GATTspeed remembers that push across a restart.
 4. GATTspeed has heard the lock's Bluetooth broadcast record since the last start. After a restart, it needs to hear one again.
 
-Without any of these feeds, GATTspeed reads the lock's log too rarely to keep up. The lock then has no Logbook sensor, Logbook device or automation event. You can still read the lock, see the bolt's state, record a Report Log and use diagnostics.
+Without any of these feeds, GATTspeed reads the lock's log too rarely to keep up. GATTspeed then sends no automation event and writes no new Logbook entries. If it has never created a Logbook sensor and device, it waits until the lock has a feed and the Logbook is on. You can still read the lock, see the bolt's state, record a Report Log and use diagnostics.
 
 If the lock loses its only feed, for example when you remove its only door contact, the sensor becomes unavailable. It keeps its history and settings. When it becomes available again, it shows only future records. Losing the Bluetooth connection doesn't make the sensor unavailable, so your automation won't mistake "unavailable, then back" for two arrivals.
 
-You can read the Logbook entries on the Logbook device's page and on Home Assistant's Activity screen. The lock's own card doesn't show them. Restarting Home Assistant adds no Logbook line. Reloading the integration can add one "changed to active".
+If you turn the Logbook off, an existing sensor becomes unavailable. GATTspeed keeps the latest sensor record and entries already written. When you turn it back on, new entries resume with the next qualifying record. Records already processed with the switch off aren't replayed. A lock with a feed can still send automation events while the Logbook is off.
+
+You can read the Logbook entries on the Logbook device's page and on Home Assistant's Activity screen. The lock's own card doesn't show them. Restarting Home Assistant adds no Logbook entry. Reloading the integration can add one "changed to active".
 
 If the lock status push has already updated the bolt position, reading the matching record usually doesn't send a second automation event. When GATTspeed reads the lock's records after that push, the newest lock or unlock record can still send an event if it changes the bolt position shown in Home Assistant.
+
+### Show the Logbook on a dashboard
+
+To see recent Logbook entries on your dashboard, add Home Assistant's **Activity** card. You'll find it under **By card**. It doesn't appear under **By entity**.
+
+Use a dashboard you can edit. If Home Assistant asks you to **Take control**, you can choose another dashboard instead. Once you [take control of a generated dashboard](https://www.home-assistant.io/dashboards/dashboards/#taking-control-of-a-generated-dashboard), Home Assistant stops adding new devices to it automatically. You can't undo that choice.
+
+1. Open the dashboard and select the pencil to edit it. On a phone, you may find **Edit dashboard** in the three-dot menu.
+2. Select **Add card**. If your dashboard has sections, select **+** in the section where you want the Logbook.
+3. Choose **By card**, type `Activity` in **Search cards** and select **Activity**.
+4. Select **Add target**, then **Devices**. Search for your lock's name, or type `Lockly` to see all your Lockly devices.
+5. You may see two devices with your lock's name. Choose **&lt;lock name&gt; Logbook**, the one with **Logbook** at the end. Check the preview for recent entries.
+6. If you like, give the card a **Title** or change **Hours to show**. The default is 24 hours. If the card shows only one lock, set **Name detail** to **Entity**. Otherwise, Home Assistant leaves out the person's name. You can leave **State filter** as it is.
+7. Select **Save**, then **Done**.
+
+If you can't find the Logbook device, check that [**Enable Logbook**](settings.md#logbook) is on and the lock has a [feed](#the-logbook-sensor).
+
+For example, you might see "Alex" on the left and "unlocked by PIN pad" on the right, with the time underneath. You'll see "Auto" in place of a name when the door locks automatically, whether the hardware auto-lock or the Home Assistant auto-lock triggered it.
+
+To show several locks on one card, select **Add target** again for each lock and choose its Logbook device.
+
+<details>
+<summary>See the YAML for an Activity card</summary>
+
+Select **Show code editor** to see the YAML. Home Assistant fills in the Logbook device's ID when you select it. This example shows the last 48 hours.
+
+```yaml
+type: logbook
+target:
+  device_id:
+    - <your Logbook device's ID>
+name_detail: entity
+hours_to_show: 48
+```
+
+</details>
 
 ### When an entity is unavailable
 
@@ -335,7 +375,7 @@ If the lock status push has already updated the bolt position, reading the match
 |---|---|
 | Lock, Battery | These are unavailable only while GATTspeed is unloading the lock, the entry hasn't loaded or setup is failing. They stay available when GATTspeed lets go of the lock, which is its normal resting state. |
 | Link, Radio, Report Log | Losing the connection never makes these unavailable. You can still check why a command failed or turn on a report. |
-| Logbook | This sensor is unavailable while the lock no longer has a Logbook, as described above. |
+| Logbook | This sensor is unavailable while the Logbook is switched off or the lock has no feed. |
 
 Each entity updates when the link reports a change. None polls the lock.
 

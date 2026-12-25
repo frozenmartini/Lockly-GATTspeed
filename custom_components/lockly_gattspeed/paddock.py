@@ -1,4 +1,4 @@
-"""Lockly GATTspeed Paddock: the household's phones, and which are home.
+"""The Paddock: the household's phones, and which are home.
 
 The Paddock is a second kind of entry in this integration, one per house. It
 never signs in to Lockly and holds no lock. It keeps the phones the household
@@ -89,7 +89,7 @@ from homeassistant.core import HomeAssistant, callback
 from .automation_feed import (
     AUTO_UNLOCK_CONNECT_PRESS,
     AUTO_UNLOCK_PRESS,
-    phone_record,
+    press_record,
     send,
     tracker_entity_id,
 )
@@ -116,7 +116,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PADDOCK_UNIQUE_ID = "paddock"
 """One Paddock per house, so its `unique_id` is fixed."""
-PADDOCK_TITLE = "Lockly GATTspeed Paddock"
+PADDOCK_TITLE = "Paddock"
 
 SUBENTRY_PHONE = "phone"
 CONF_IRK = "irk"
@@ -1365,7 +1365,8 @@ class PaddockData:
     with the admissions. None with no door board at all."""
     door_cards: tuple = ()
     """`door_cards(hass)` at setup: each Sidecar card's door, whether it
-    serves a lock, and its chosen locks. A card changing any of them reloads
+    serves a lock, and its chosen locks; each lock's contact; and the house's
+    only lock where a card follows it unchosen. Any of them changing reloads
     the Paddock (`async_check_paddock_doors`)."""
     door_best: Any = None
     """`paddock_door_best.DoorBestLearner`: each phone's learned best at
@@ -1582,7 +1583,7 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
 
         all_presses = {p.phone_id: ArrivalPresses(p, logs) for p in listened}
         for presses in all_presses.values():
-            # Each press with the switch on, to the automation types.
+            # Each press with the switch on, to the automation trigger.
             presses.listeners.append(_press_handover(hass, presses.phone))
         platforms += [Platform.SWITCH, Platform.EVENT]
     # A door Sidecar that serves no lock still hears phones and judges its
@@ -1664,7 +1665,7 @@ async def _async_setup(hass: HomeAssistant, entry: Any, logs: Logs, meters: bool
         # This Paddock has read the feed: a card reload need not reload it.
         feed.paddocks.add(entry.entry_id)
         entry.async_on_unload(discarding(feed.paddocks.discard, entry.entry_id))
-    if late and hasattr(hass.config_entries, "async_schedule_reload"):
+    if late:
         logs("paddock_feed_late_reload", boards=sorted(late))
         # Its reload's setup reads every feed and door afresh: a card or a
         # door check before it runs need not schedule another.
@@ -2013,17 +2014,17 @@ _PRESS_WHATS = {"connect": AUTO_UNLOCK_CONNECT_PRESS, "unlock": AUTO_UNLOCK_PRES
 def _press_handover(hass: HomeAssistant, phone: Phone
                     ) -> Callable[[str, bool, dict[str, Any]], None]:
     """A listener of a phone's presses (`ArrivalPresses.listeners`) that hands
-    each press by signal to the automation types (`automation_feed.py`,
+    each press by signal to the automation trigger (`automation_feed.py`,
     owner 2026-12-10), with the phone's Auto Unlock switch on only: with it
     off nothing is sent to the lock, and nothing is handed over. Kept here,
     not in the press entities, so a disabled entity does not stop the
-    trigger. The press is the ask, not the unlock: the unlock itself is "Door
-    unlocked" by Auto Unlock. A failure is the presses' own
+    trigger. The press is the ask, not the unlock: the unlock itself is a
+    record of its own, by Auto Unlock. A failure is the presses' own
     (`arrival_presses_failed`) and stops nothing.
 
     The record carries the lock the press would act on, found from its board
     as `_act_at_door` finds it (`door_lock`; plan 2026-12-11, 2.3): its lock
-    entity and "Last used by" sensor, None when no lock is found."""
+    entity and "Last operator" sensor, None when no lock is found."""
     def handed(action: str, switch_on: bool, detail: dict[str, Any]) -> None:
         what = _PRESS_WHATS.get(action)
         if not switch_on or what is None:
@@ -2037,7 +2038,7 @@ def _press_handover(hass: HomeAssistant, phone: Phone
             lock_entity_id = registry.async_get_entity_id("lock", DOMAIN, lock.address)
             sensor_entity_id = registry.async_get_entity_id(
                 "sensor", DOMAIN, last_used_by_unique_id(lock.address))
-        send(hass, phone_record(what=what, phone=phone.name,
+        send(hass, press_record(what=what, phone=phone.name,
                                 tracker_entity_id=tracker_entity_id(hass, phone.phone_id),
                                 lock_entity_id=lock_entity_id,
                                 sensor_entity_id=sensor_entity_id))

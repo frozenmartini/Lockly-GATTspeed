@@ -10,11 +10,14 @@ minutes would sign in hundreds of times a day.
 
 The token is kept in Home Assistant's storage, once per Lockly account, and
 every cloud caller of every lock of the account shares it -- the account's one
-Wi-Fi push session and Options → Names alike (owner, 2026-11-23: "Share across
-lock is the correct way."). Each lock entry holds a thin front
-(`CloudTokenCache`) that finds its account from the entry's email at each call;
-an entry with no email has no token and cannot sign in: its calls write
-`cloud_login_skipped` and raise `NoStoredLogin`.
+Wi-Fi push session and the Logbook page's names sync alike. Each lock holds a
+thin front (`CloudTokenCache`) that follows its account association. When
+Remember is off, REST uses the session only until its `exp`; past it the
+cache raises `NoStoredLogin`, and the feature asks for a sign-in. The Wi-Fi
+push keeps the session's email and token past `exp` while Cloud Notifications
+is on for a lock of the account (`async_push_token`, rework #113): the broker
+takes an expired token. They go when the broker refuses it, or when no lock
+wants the push any more.
 
 **When a new token is fetched, and never otherwise:**
 
@@ -22,7 +25,7 @@ an entry with no email has no token and cannot sign in: its calls write
 * a server refused the one we hold: the broker at CONNECT (`refused_mqtt`) or
   the REST API with a token code (`refused_cloud`). The caller retries once.
 
-**A token is used past its expiry until a server refuses it** (owner,
+**With a saved sign-in, a token is used past its expiry until a server refuses it** (owner,
 2026-10-19). It used to be replaced with ten minutes left (`expiring`). The
 broker has been measured accepting a token days past its `exp` (the
 expired-token watcher, 2026-10-15 on), so the push needs no new login at
@@ -50,6 +53,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn
@@ -61,6 +65,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_EMAIL
 
 from .account import _locks, _same_account, account_key, async_reject_login, stored_login
+from .account_signin import account_storage_pending, active_accounts
 from .cloud import STEP_LOGIN, CloudAuthError, CloudTokenExpired
 from .cloud_util import StopListening, strip_bearer, utc
 from .const import DOMAIN
@@ -88,6 +93,12 @@ def token_times(token: str) -> tuple[float, float] | None:
 def account_storage_key(key: str) -> str:
     """The account's one token store, by `account.account_key`."""
     return f"{DOMAIN}.account_{key}.token"
+
+
+def session_record(email: str, token: str) -> dict[str, Any]:
+    times = token_times(token)
+    return {"email": email, "token": token,
+            "expires": times[1] if times and math.isfinite(times[1]) else None}
 
 
 class NoStoredLogin(StopListening):
@@ -292,6 +303,8 @@ class CloudTokenCache:
     def _shared(self, email: str | None = None) -> _Token | None:
         """The token of the account `email` names (the entry's own email when
         none is given); None for an entry with no email."""
+        if account_storage_pending(self._hass):
+            return None
         email = email or self._entry.data.get(CONF_EMAIL)
         return _account_token(self._hass, str(email), self._login) if email else None
 
@@ -300,14 +313,78 @@ class CloudTokenCache:
         self._log("cloud_login_skipped", reason=reason, why="no_stored_login")
         raise NoStoredLogin
 
+    def _managed(self):
+        manager = active_accounts(self._hass)
+        if manager is not None and (key := manager.key_for(self._entry)):
+            return manager, key
+        return None
+
+    @staticmethod
+    async def _async_drop_refused(manager, key: str, revision: int, refused: str,
+                                  why: str | None) -> None:
+        """No login can renew `refused`. A REST refusal only marks the session
+        expired, so the push keeps its email and token (rework #113); any other
+        refusal (the broker's) drops it."""
+        if why == "refused_cloud":
+            await manager.async_expire_session(key, revision, refused)
+        else:
+            await manager.async_invalidate(key, revision=revision, token=refused,
+                                           why=why or "refused")
+
+    async def _async_managed_token(self, manager, key: str, refused: str | None = None,
+                                   why: str | None = None) -> str:
+        async with manager.renewals.setdefault(key, asyncio.Lock()):
+            session = manager.session(key)
+            if session and session["token"] != refused:
+                return session["token"]
+            revision = manager.auth_revision(key)
+            login = manager.login(key)
+            if (why == "refused_mqtt" and login is None
+                    and (kept := manager.push_session(key)) is not None
+                    and kept["token"] != refused):
+                # Another caller already replaced the token the broker refused.
+                return kept["token"]
+            if login is None:
+                if refused is not None:
+                    await self._async_drop_refused(manager, key, revision, refused, why)
+                self._refuse("session_ended")
+            try:
+                token = await self._login(*login)
+            except CloudAuthError as err:
+                if err.step != STEP_LOGIN:
+                    raise
+                if await manager.async_invalidate(key, revision=revision,
+                                                  password_hash=login[1], cod=err.cod):
+                    raise LoginRejected from err
+            else:
+                if await manager.async_set_session(key, revision, session_record(login[0], token)):
+                    self._log("cloud_login", reason="refused" if refused else "none_stored")
+                    return token
+            if (session := manager.session(key)) and session["token"] != refused:
+                return session["token"]
+            if refused is not None and manager.login(key) is None:
+                # The login went while renewing. A session kept for the push
+                # past its `exp` is not in `session()`, so the refused token is
+                # matched on the stored one (rework #113).
+                await self._async_drop_refused(
+                    manager, key, manager.auth_revision(key), refused, why)
+            self._refuse("account_changed")
+
     @property
     def email(self) -> str | None:
-        login = stored_login(self._entry)
+        if managed := self._managed():
+            manager, key = managed
+            return manager.email(key)
+        login = stored_login(self._entry, self._hass)
         return login[0] if login else None
 
     @property
     def expires_at(self) -> float | None:
         """The held token's `exp`, wall-clock seconds; None if unknown."""
+        if managed := self._managed():
+            manager, key = managed
+            session = manager.push_session(key)
+            return session["expires"] if session else None
         token = self._shared()
         return None if token is None else token._exp
 
@@ -317,22 +394,40 @@ class CloudTokenCache:
         return 0 if token is None else token.logins
 
     def expires_in(self) -> int | None:
+        if self._managed():
+            expires = self.expires_at
+            return round(expires - _wall()) if expires is not None else None
         token = self._shared()
         return None if token is None else token.expires_in()
 
     async def async_token(self) -> str:
         """The token held (or stored), expired or not; a login only when there
         is none. A server's refusal renews it (`async_renew`)."""
+        if managed := self._managed():
+            return await self._async_managed_token(*managed)
         token = self._shared()
         if token is None:
             self._refuse("none_stored")
         return await token.async_token(self._entry, self._log)
+
+    async def async_push_token(self) -> str:
+        """The Wi-Fi push's token: `async_token`, or, with no login and the
+        session past its `exp`, the one kept for the push (rework #113)."""
+        if managed := self._managed():
+            manager, key = managed
+            if manager.login(key) is None and manager.session(key) is None:
+                if (kept := manager.push_session(key)) is not None:
+                    return kept["token"]
+            return await self._async_managed_token(manager, key)
+        return await self.async_token()
 
     async def async_renew(self, refused: str, why: str) -> str:
         """A server refused `refused`: replace it, unless that already happened.
 
         `why` is `refused_mqtt` or `refused_cloud`.
         """
+        if managed := self._managed():
+            return await self._async_managed_token(*managed, refused, why)
         token = self._shared()
         if token is None:
             self._refuse(why)
@@ -351,9 +446,12 @@ class CloudTokenCache:
             return await call(token)
 
     async def async_adopt(self, token: str, email: str | None = None) -> None:
-        """Keep a token a typed sign-in just obtained (Options → Names), in
+        """Keep a token a typed sign-in just obtained (the Logbook page's names sync), in
         the token of the account it was typed for (`email`), never the one
         the entry held before."""
+        if active_accounts(self._hass) is not None:
+            # Verified sign-in commits the session and account policy together.
+            return
         account = self._shared(email)
         if account is not None:
             await account.async_adopt(self._log, token)

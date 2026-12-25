@@ -11,13 +11,13 @@
         "description": "Add another lock, or the Paddock: the list of your home's phones.",
         "menu_options": {
           "lock": "A Lockly lock",
-          "paddock": "Lockly GATTspeed Paddock: your home's phones, for notifications",
-          "sidecar": "GATTspeed Sidecar (optional) -- its own card: a reboot, the lock it serves if any, and its door"
+          "paddock": "Paddock: your home's phones, for notifications",
+          "sidecar": "Sidecar: GATTspeed Sidecar boards, optional"
         }
       },
       "paddock": {
-        "title": "Lockly GATTspeed Paddock",
-        "description": "The Paddock is the list of your household's phones. A phone on the list can get a notification when a door is locked or unlocked. There is one Paddock per home. After this, add each phone with **Add phone notifications** on the Paddock's row."
+        "title": "Paddock",
+        "description": "The Paddock is the list of your household's phones. A phone on the list can get a notification when a door is locked or unlocked. There is one Paddock per home. After this, add each phone with **Add phone**, then choose its notifications with the gear on the phone's card."
       },
       "lock": {
         "title": "Choose a lock",
@@ -28,14 +28,16 @@
       },
       "cloud": {
         "title": "Sign in to Lockly",
-        "description": "Reads this lock's codes, and the names of the people on it, from your Lockly account. Your password itself is never saved or written to any log. Home Assistant keeps your email address and a one-way hash of the password -- the same thing the Lockly app keeps -- so it can read names again later without asking. The lock's codes do not expire. Controlling the lock over Bluetooth does not need the account; while *Cloud Notifications* is on in the options, the account also carries the lock's own reports to Home Assistant.",
+        "description": "Reads this lock’s codes and names from Lockly. For a new account, select Remember to store your email and a reusable password hash. Home Assistant discards the typed password. With Remember off, Home Assistant keeps your Lockly email while *Cloud Notifications* is on, so notifications keep arriving. Turning Cloud Notifications off removes it. Bluetooth control works without a Lockly sign-in.",
         "data": {
           "email": "Email address",
-          "password": "Password"
+          "password": "Password",
+          "remember_login": "Remember my Lockly sign-in"
         },
         "data_description": {
           "email": "The email address you use in the Lockly app.",
-          "password": "Your Lockly account password."
+          "password": "Your Lockly account password.",
+          "remember_login": "Applies to every installed lock on this account. Change the choice in Account settings."
         }
       },
       "pick_lock": {
@@ -53,8 +55,8 @@
         }
       },
       "sidecar": {
-        "title": "GATTspeed Sidecar",
-        "description": "The GATTspeed Sidecar is an ESP32 at a door. It can serve a lock, connecting to it only when Lockly GATTspeed asks, or it can serve no lock and only hear phones and judge who goes in and out of its door, such as a back door. Its card can reboot it and adds phones to the Paddock. Its Lock choice says which lock it serves or, on a board that serves no lock, which door contact sensor belongs to its door. One GATTspeed Sidecar serves one lock.\n\nOnly boards flashed with the GATTspeed Sidecar firmware are listed.",
+        "title": "Sidecar",
+        "description": "The GATTspeed Sidecar is an ESP32 at a door. It can serve a lock, connecting to it only when Lockly GATTspeed asks, or it can serve no lock and only hear phones and judge who goes in and out of its door, such as a back door. Every board is kept on one Sidecar card: pick the first board here, and add the others with **Add Sidecar** on the card. Each board can be rebooted, and its Lock choice says which lock it serves or, on a board that serves no lock, which door contact sensor belongs to its door. The card adds phones to the Paddock. One GATTspeed Sidecar serves one lock.\n\nOnly boards flashed with the GATTspeed Sidecar firmware are listed.",
         "data": {
           "board": "Board"
         }
@@ -66,7 +68,13 @@
       "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
       "cloud_no_locks": "That account signed in, but has no locks with usable codes on it.",
       "cloud_bad_record": "The codes your account holds for that lock are not in a form this integration can use.",
-      "cloud_wrong_lock": "The lock rejected the codes for that entry -- it is probably a different lock. Choose another if your account has more than one."
+      "cloud_wrong_lock": "The lock rejected the codes for that entry -- it is probably a different lock. Choose another if your account has more than one.",
+      "account_mismatch": "This sign-in does not match the selected Lockly account and its installed locks.",
+      "account_changed": "The account settings changed. Review them and try again.",
+      "account_storage": "Home Assistant could not save the Lockly account settings. Try again after checking its storage."
+    },
+    "create_entry": {
+      "account_not_saved": "The lock was added, but Home Assistant could not save its Lockly account settings. Select Account settings at the top of the Lockly GATTspeed integration page and sign in again."
     },
     "abort": {
       "already_configured": "This lock is already set up.",
@@ -75,94 +83,11 @@
       "reauth_successful": "The lock's codes were updated.",
       "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
       "no_bluetooth": "Home Assistant has no Bluetooth adapter or proxy that can make connections, and this integration talks to the lock directly over Bluetooth. Add either a built-in or USB adapter -- in a container or Docker install it has to be passed through to Home Assistant -- or an ESPHome Bluetooth proxy placed near the lock.",
-      "paddock_exists": "This home already has a Lockly GATTspeed Paddock. Add phones with **Add phone notifications** on its row.",
-      "already_in_progress": "The Lockly GATTspeed Paddock is already being set up.",
-      "no_sidecars": "No GATTspeed Sidecar without a card was found. Flash the GATTspeed Sidecar firmware onto an ESP32 and add it to Home Assistant's ESPHome integration first.",
+      "paddock_exists": "This home already has a Paddock. Add phones with **Add phone**.",
+      "already_in_progress": "The Paddock is already being set up.",
+      "no_sidecars": "No GATTspeed Sidecar that is not on the Sidecar card yet was found. Flash the GATTspeed Sidecar firmware onto an ESP32 and add it to Home Assistant's ESPHome integration first.",
+      "sidecar_exists": "This home already has a Sidecar card. Add another board with **Add Sidecar** on it.",
       "not_enabled": "This feature is not available in this installation."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Lockly GATTspeed options",
-        "menu_options": {
-          "door_contact": "Door contact sensor",
-          "autolock": "Auto-lock",
-          "names": "Sync names from the Lockly app",
-          "apple_home": "Apple Home",
-          "push": "Cloud Notifications"
-        }
-      },
-      "door_contact": {
-        "title": "Door contact sensor",
-        "description": "A door or window contact sensor already in Home Assistant, fitted to this door. The lock cannot tell when its door is opened by hand; the contact can. With one set, the lock's state is read when the door moves instead of on a timer, and the activity log can say who opened it. Leave empty to use no contact.",
-        "data": {
-          "door_contact": "Door contact"
-        },
-        "data_description": {
-          "door_contact": "Any binary sensor with device class door, opening or garage door. Its own state and history stay exactly as they are; this integration only listens to it."
-        }
-      },
-      "autolock": {
-        "title": "Auto-lock",
-        "description": "The Home Assistant auto-lock: lock the door automatically once the door contact says it is shut. Reopening the door before the time is up cancels it, and nothing is sent if the door is already locked by then. If sending the lock command fails, Home Assistant tries again, waiting longer each time (5 seconds, then doubling), until the door is locked, someone unlocks it, the door opens or the contact stops answering. No notice is shown if the last try fails.\n\nThis needs a door contact sensor, and it only works while Home Assistant is running and the lock is reachable over Bluetooth. Keep the lock's own auto-lock switched on as the fallback for when it is not. In the Lockly app's auto-lock menu, choose \"Automation\" (Auto-Detection Locking): the lock then locks only when its own door sensor sees the door close. The \"Auto lock\" choice instead starts a timer at each unlock and locks when it runs out, which can be before anyone has reached the door, so treat it as a fallback only.\n\n{warning}",
-        "data": {
-          "autolock_delay": "Lock the door"
-        },
-        "data_description": {
-          "autolock_delay": "How long after the door closes to lock it."
-        }
-      },
-      "names": {
-        "title": "Sync names from the Lockly app",
-        "description": "Reads the names of the people on this lock -- you, a sub-admin, and family members -- as they appear in the Lockly app, using the Lockly sign-in stored with this lock. The lock's activity then shows their first name instead of a number. The lock's name in the Lockly app is copied to this card and its devices, unless you renamed them here. Press Submit to read them now; do it again after adding or removing someone in the app."
-      },
-      "names_credentials": {
-        "title": "Sync names from the Lockly app",
-        "description": "Reads the names of this lock's PINs, fingerprints, eBadges and RFID cards as they appear in the Lockly app, using the Lockly sign-in stored with this lock. The lock's activity then shows the name instead of a number. The lock's name in the Lockly app is copied to this card and its devices, unless you renamed them here. Press Submit to read them now; do it again after adding, removing or renaming a PIN, fingerprint, eBadge or RFID card in the app."
-      },
-      "names_signin": {
-        "title": "Sign in to Lockly for names",
-        "description": "No Lockly sign-in is stored for this lock, or the stored one stopped working. Sign in to read the names of the people on this lock. Your password itself is never saved; Home Assistant keeps your email address and a one-way hash of the password, as the Lockly app does, so next time needs no form.",
-        "data": {
-          "email": "Email address",
-          "password": "Password"
-        }
-      },
-      "names_signin_credentials": {
-        "title": "Sign in to Lockly for names",
-        "description": "No Lockly sign-in is stored for this lock, or the stored one stopped working. Sign in to read the names of this lock's PINs, fingerprints, eBadges and RFID cards. Your password itself is never saved; Home Assistant keeps your email address and a one-way hash of the password, as the Lockly app does, so next time needs no form.",
-        "data": {
-          "email": "Email address",
-          "password": "Password"
-        }
-      },
-      "apple_home": {
-        "title": "Apple Home",
-        "description": "{state}\n\nA lock paired to Apple Home announces every change of its bolt over Bluetooth, for Apple's own hubs: a turn by hand, a key, the lock's own auto-lock, or a command from the Home app. Lockly GATTspeed listens for that announcement. It shows the new bolt position at once and, when an Apple hub holds the pairing, lets go of the lock so the hub can read it, then reads the lock's history once the hub has finished, so Home Assistant shows who moved the bolt within seconds. If the lock is paired to Home Assistant's own HomeKit Device integration rather than to an Apple hub, no hub reads the lock, so Lockly GATTspeed keeps its connection through a change.\n\nNothing is sent to Apple and nothing of Apple's is decrypted: the announcement only says that something changed, and the lock's own history says what. There is nothing to switch here: Lockly GATTspeed follows the lock itself, and acts only while the lock says it is paired to Apple Home."
-      },
-      "push": {
-        "title": "Cloud Notifications",
-        "description": "{notice}Hear this lock through your Lockly account. The lock tells the Lockly cloud when it locks or unlocks, and Home Assistant listens in two ways: to the lock's own Wi-Fi reports, and to the notification the Lockly app would show on a phone. So a lock or unlock from the Lockly app, a code, a finger, a face or the key shows at once, the automation event says who it was when Lockly names the person, and Home Assistant's own commands are confirmed without a second read. It needs the lock's own Wi-Fi set up, the account signed in, and the lock's notifications switched on in the Lockly app.\n\nTo receive the notifications, Home Assistant registers with Google and with Lockly as one more device on your account, as a phone with the Lockly app does. Nothing is sent to the lock. It takes effect when you save, with no restart. Turn it off and everything works as before, over Bluetooth alone.",
-        "data": {
-          "push": "Receive this lock's cloud notifications"
-        }
-      }
-    },
-    "error": {
-      "cloud_auth": "Lockly did not accept that email address and password.",
-      "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
-      "not_loaded": "The lock is not running in Home Assistant right now, so there is nowhere to save the names. Try again once it has started.",
-      "names_lock_not_found": "That account signed in, but this lock is not on it.",
-      "names_unreadable": "That account signed in, but Lockly did not return the list of people for this lock. Try again later.",
-      "credential_names_unreadable": "That account signed in, but Lockly did not return the names of this lock's PINs, fingerprints, eBadges and RFID cards. Try again later.",
-      "stored_login_rejected": "Lockly no longer accepts the sign-in stored for this lock. Sign in again below."
-    },
-    "abort": {
-      "names_updated": "Names updated for {count} people.",
-      "credential_names_updated": "Names updated. PINs: {pins}, fingerprints: {fingerprints}, eBadges: {ebadges}, RFID cards: {rfid_cards}.",
-      "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
-      "autolock_needs_contact": "The Home Assistant auto-lock needs a door contact, and this lock has none. Choose a door contact first. A delay saved earlier is kept and takes effect again once a contact is set."
     }
   },
   "entity": {
@@ -217,7 +142,7 @@
         }
       },
       "last_used_by": {
-        "name": "Last used by",
+        "name": "Last operator",
         "state": {
           "no_name": "No name"
         }
@@ -279,51 +204,6 @@
             }
           }
         }
-      },
-      "lock_events": {
-        "name": "Lockly C events",
-        "state_attributes": {
-          "event_type": {
-            "state": {
-              "unlocked_keypad": "Unlocked by PIN pad",
-              "unlocked_oac": "Unlocked by OAC",
-              "unlocked_fingerprint": "Unlocked by Fingerprint",
-              "unlocked_card": "Unlocked by RFID card",
-              "unlocked_ebadge": "Unlocked by eBadge",
-              "unlocked_face": "Unlocked by Face ID",
-              "unlocked_multi_tier": "Unlocked by Multi-Tier Verification",
-              "unlocked_twin_credential": "Unlocked by Twin Credential",
-              "unlocked_duress": "Unlocked by Duress",
-              "unlocked_sub_admin": "Unlocked by Sub Admin",
-              "unlocked_alexa": "Unlocked by Alexa",
-              "unlocked_google": "Unlocked by Google",
-              "unlocked_app": "Unlocked by Lockly app",
-              "unlocked_hand": "Unlocked by hand",
-              "unlocked_exit_button": "Unlocked by Exit Button",
-              "unlocked_home_key": "Unlocked by Home Key",
-              "unlocked_home_app": "Unlocked by Home App",
-              "unlocked_zwave": "Unlocked by Z-Wave",
-              "unlocked_ha_command": "Unlocked by Home Assistant",
-              "unlocked_auto_unlock": "Unlocked by Auto Unlock",
-              "unlocked_other": "Unlocked another way",
-              "locked_keypad": "Locked by PIN pad",
-              "locked_app": "Locked by Lockly app",
-              "locked_hand": "Locked by hand",
-              "locked_lock_buttons": "Locked by touchscreen",
-              "locked_hardware_autolock": "Auto locked by hardware",
-              "locked_ebadge": "Locked by eBadge",
-              "locked_alexa": "Locked by Alexa",
-              "locked_google": "Locked by Google",
-              "locked_home_key": "Locked by Home Key",
-              "locked_home_app": "Locked by Home App",
-              "locked_zwave": "Locked by Z-Wave",
-              "locked_ha_command": "Locked by Home Assistant",
-              "locked_ha_autolock": "Auto locked by Home Assistant",
-              "locked_auto_unlock": "Locked by Auto Unlock",
-              "locked_other": "Locked another way"
-            }
-          }
-        }
       }
     }
   },
@@ -351,12 +231,15 @@
     },
     "not_enabled": {
       "message": "This feature is not available in this installation, so it was not set up."
+    },
+    "sidecar_old_card": {
+      "message": "This is a Sidecar card from before boards moved into one Sidecar card. Delete it, then add the board again with Add Sidecar on the Sidecar card."
     }
   },
   "issues": {
     "login_rejected": {
       "title": "Lockly account sign-in stopped working",
-      "description": "Lockly refused the sign-in saved for your account ({reason}), so Home Assistant has stopped using it for all of your Lockly locks. The locks themselves are not affected: locking, unlocking and their state all work over Bluetooth without the account. To fix it once for every lock, open the options of any one of them that is running (a lock that is disabled or not loaded cannot do it), choose \"Sync names from the Lockly app\" and sign in. The new sign-in is saved for the whole account and this notice clears."
+      "description": "Lockly refused the sign-in saved for your account ({reason}), so Home Assistant has stopped using it for all of your Lockly locks. The locks themselves are not affected: locking, unlocking and their state all work over Bluetooth without the account. To fix it once for every lock, open \"Account settings\", the button at the top of the Lockly GATTspeed integration page or the item in a lock's three-dot menu there, and sign in again. The new sign-in is saved for the whole account and this notice clears."
     },
     "push_switches_off": {
       "title": "{name}: Lockly notification settings need a change",
@@ -409,39 +292,77 @@
           "not_in_hub": "Cloud Notifications is not running for {lock}, so there is nothing to check."
         }
       }
+    },
+    "account_sign_in_required": {
+      "title": "Sign in to resume Cloud Notifications",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Sign in to Lockly",
+            "data": {
+              "email": "Email address",
+              "password": "Password"
+            },
+            "description": "Cloud Notifications needs a new Lockly session. Sign in once for the account. This keeps the account’s Remember setting."
+          }
+        },
+        "error": {
+          "account_mismatch": "This sign-in does not match the selected Lockly account and its installed locks.",
+          "account_changed": "The account settings changed. Review them and try again.",
+          "cloud_auth": "Lockly did not accept that email address and password.",
+          "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
+          "account_storage": "Home Assistant could not save the Lockly account settings. Try again after checking its storage."
+        },
+        "abort": {
+          "account_unavailable": "This Lockly account is no longer available."
+        }
+      }
+    },
+    "account_login_rejected": {
+      "title": "Lockly account sign-in stopped working",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Sign in to Lockly",
+            "data": {
+              "email": "Email address",
+              "password": "Password"
+            },
+            "description": "Lockly refused the saved sign-in for this account ({reason}). Sign in once to restore cloud access for its locks. Bluetooth control continues to work."
+          }
+        },
+        "error": {
+          "account_mismatch": "This sign-in does not match the selected Lockly account and its installed locks.",
+          "account_changed": "The account settings changed. Review them and try again.",
+          "cloud_auth": "Lockly did not accept that email address and password.",
+          "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
+          "account_storage": "Home Assistant could not save the Lockly account settings. Try again after checking its storage."
+        },
+        "abort": {
+          "account_unavailable": "This Lockly account is no longer available."
+        }
+      }
     }
   },
   "config_subentries": {
     "phone": {
       "entry_type": "Phone",
       "initiate_flow": {
-        "user": "Add phone notifications"
+        "user": "Add phone"
       },
       "step": {
         "user": {
           "title": "Add a phone",
-          "description": "A phone on this list can get a notification when a door is locked or unlocked.",
+          "description": "A phone on this list can get a notification when a door is locked or unlocked. Once the phone is added, choose its notifications with the gear on its card. Until then it gets none.",
           "data": {
-            "name": "Name",
-            "to": "Send notifications to",
-            "locks": "Locks",
-            "when": "Notify",
-            "home": "This phone is home when",
-            "actions": "When the door is",
-            "methods": "Only these methods",
-            "people": "Only these people"
+            "name": "Name"
           },
           "data_description": {
-            "name": "For example \"Mary's iPhone\".",
-            "to": "A phone with the Home Assistant app. Leave this empty and the phone gets no notification.",
-            "locks": "Only the locks you tick notify this phone. With none ticked, nothing is sent.",
-            "home": "An entity that tells whether this phone's owner is home: a person, a device tracker, a presence sensor, a toggle or a switch. \"Home\" or \"on\" means home. If it can't be read, the notification is sent.",
-            "methods": "Leave empty for every method.",
-            "people": "Leave empty for everyone. You can type a name that isn't on the list."
+            "name": "For example \"Mary's iPhone\"."
           }
         },
         "reconfigure": {
-          "title": "Notifications for this phone",
+          "title": "{phone_name} notification settings",
           "data": {
             "to": "Send notifications to",
             "locks": "Locks",
@@ -468,23 +389,50 @@
         "direction_needed": "Tick Locked, Unlocked or both."
       }
     },
+    "board": {
+      "entry_type": "Sidecar board",
+      "initiate_flow": {
+        "user": "Add Sidecar"
+      },
+      "step": {
+        "user": {
+          "title": "Add a GATTspeed Sidecar",
+          "description": "Puts another GATTspeed Sidecar board on this card. Only boards flashed with the GATTspeed Sidecar firmware that are not on the card yet are listed. Every board on the card restarts for a few seconds while it is added.",
+          "data": {
+            "board": "Board"
+          }
+        }
+      },
+      "abort": {
+        "no_sidecars": "No GATTspeed Sidecar that is not on the Sidecar card yet was found. Flash the GATTspeed Sidecar firmware onto an ESP32 and add it to Home Assistant's ESPHome integration first.",
+        "already_configured": "This board is already on the Sidecar card.",
+        "not_enabled": "This feature is not available in this installation."
+      }
+    },
     "sidecar_phone": {
       "entry_type": "Phone",
       "initiate_flow": {
-        "user": "Add phone"
+        "user": "Pair phone with Sidecar"
       },
       "step": {
         "user": {
           "title": "Add a phone",
-          "description": "Choose the kind of phone. An iPhone or another Apple device pairs with this GATTspeed Sidecar for a moment and hands over its key. An Android phone is recognised by the beacon its Home Assistant Companion app sends. Either way, the phone goes into the Lockly GATTspeed Paddock.",
+          "description": "Choose the kind of phone. An iPhone or another Apple device pairs with a GATTspeed Sidecar on this card for a moment and hands over its key. An Android phone is recognised by the beacon its Home Assistant Companion app sends. Either way, the phone goes into the Paddock.",
           "menu_options": {
-            "apple": "Apple device: pair it with this Sidecar",
+            "apple": "Apple device: pair it with a Sidecar",
             "android": "Android phone: by its Home Assistant Companion app"
+          }
+        },
+        "board": {
+          "title": "Which GATTspeed Sidecar?",
+          "description": "The Apple device pairs with the board you pick here, for a moment. Pick a board that is answering.",
+          "data": {
+            "board": "Board"
           }
         },
         "apple": {
           "title": "Add an Apple device",
-          "description": "Its home/away entity is named after it, followed by \"Paddock\": \"Alex iPhone\" becomes device_tracker.alex_iphone_paddock.\n\nNext, the Sidecar lets one phone pair with it for {minutes} minutes; the phone hands over its key, the Sidecar keeps nothing, and the phone goes into the Lockly GATTspeed Paddock. If this phone has paired with a Sidecar before, first open Settings → Bluetooth on it, tap the old entry and choose Forget This Device.",
+          "description": "Its home/away entity is named after it, followed by \"Paddock\": \"Alex iPhone\" becomes device_tracker.alex_iphone_paddock.\n\nNext, the Sidecar lets one phone pair with it for {minutes} minutes; the phone hands over its key, the Sidecar keeps nothing, and the phone goes into the Paddock. If this phone has paired with a Sidecar before, first open Settings → Bluetooth on it, tap the old entry and choose Forget This Device.",
           "data": {
             "which": "Which phone is this?",
             "name": "Name"
@@ -517,8 +465,8 @@
         "pairing": "On the iPhone, open Settings → Bluetooth and tap **{board}**, then **Pair**. This waits up to {minutes} minutes. Lock and unlock still work meanwhile, through Home Assistant's own Bluetooth."
       },
       "abort": {
-        "phone_added": "{name} is in the Lockly GATTspeed Paddock. The Sidecar kept nothing of it; on the phone you can forget the Sidecar's Bluetooth entry.",
-        "no_paddock": "Set up the Lockly GATTspeed Paddock first: phones are kept there.",
+        "phone_added": "{name} is in the Paddock. The Sidecar kept nothing of it; on the phone you can forget the Sidecar's Bluetooth entry.",
+        "no_paddock": "Set up the Paddock first: phones are kept there.",
         "board_offline": "The GATTspeed Sidecar isn't answering. Check that it is powered and online in the ESPHome integration.",
         "needs_reflash": "This GATTspeed Sidecar's firmware can't pair phones yet. Install the latest GATTspeed Sidecar firmware on it first (2026.10.4.2 or newer, which also lets a board be set to serve phones only).",
         "board_busy": "The GATTspeed Sidecar is busy with the lock right now. Try again in a moment.",
@@ -529,7 +477,7 @@
         "irk_mismatch": "The key the phone handed over didn't match the phone that paired, so it wasn't kept. Try again.",
         "already_in_paddock": "This phone is already in the Paddock, as {name}.",
         "not_enabled": "This feature is not available in this installation.",
-        "android_phone_added": "{name} is in the Lockly GATTspeed Paddock. Keep the BLE Transmitter turned on in the Companion app, so the phone can be heard.",
+        "android_phone_added": "{name} is in the Paddock. Keep the BLE Transmitter turned on in the Companion app, so the phone can be heard.",
         "phone_changed": "That phone was changed or removed in the Paddock during pairing, so nothing was saved. Start again."
       },
       "error": {
@@ -538,79 +486,708 @@
         "beacon_not_valid": "That isn't a beacon UUID. It should be 32 hexadecimal characters, with or without dashes.",
         "beacon_taken": "Another phone in the Paddock already answers to this beacon."
       }
+    },
+    "lock_component": {
+      "entry_type": "",
+      "initiate_flow": {
+        "user": "Account settings",
+        "reconfigure": "Configure"
+      },
+      "step": {
+        "init": {
+          "title": "{lock_name} settings",
+          "description": "{picture}",
+          "menu_options": {
+            "basic": "{basic_title}",
+            "broadcast": "{broadcast_title}",
+            "door_contact": "{door_contact_title}",
+            "push": "{push_title}",
+            "apple_home": "{apple_home_title}"
+          },
+          "menu_option_descriptions": {
+            "basic": "Commands from Home Assistant",
+            "broadcast": "The lock's Bluetooth broadcast",
+            "door_contact": "{door_contact_help}",
+            "push": "The Lockly Cloud Notification Server",
+            "apple_home": "The lock's Apple Home broadcast"
+          }
+        },
+        "door_contact": {
+          "title": "Door sensor",
+          "description": "{warning}{intro}\n\n{fold}{how_title}{fold_title_end}\n\n{how}\n\n{fold_end}",
+          "data": {
+            "door_contact": "⌻︎ Door sensor",
+            "autolock_greyed": "Home Assistant auto-lock",
+            "autolock_delay": "Home Assistant auto-lock",
+            "door_0": "​",
+            "door_1": "​"
+          },
+          "data_description": {
+            "door_0": "{door_0_picture}",
+            "door_1": "{door_1_picture}"
+          }
+        },
+        "push": {
+          "title": "Cloud feed",
+          "description": "{notice}{intro}\n\n{fold}{how_title}{fold_title_end}\n\n{how}\n\n{fold_end}",
+          "data": {
+            "push": "​",
+            "cloud_0": "​",
+            "cloud_1": "​"
+          },
+          "data_description": {
+            "push": "{switch_label}",
+            "cloud_0": "{cloud_0_picture}",
+            "cloud_1": "{cloud_1_picture}"
+          }
+        },
+        "apple_home_not_paired": {
+          "title": "Apple Home",
+          "description": "{intro}\n\n{fold}{how_title}{fold_title_end}\n\n{how}\n\n{fold_end}\n\n{picture}",
+          "data": {
+            "apple_home_shown": "Show as (development only)",
+            "apple_detected": "​",
+            "apple_not_paired": "​",
+            "apple_home_assistant": "​",
+            "apple_apple": "​"
+          },
+          "data_description": {
+            "apple_detected": "{apple_detected_picture}",
+            "apple_not_paired": "{apple_not_paired_picture}",
+            "apple_home_assistant": "{apple_home_assistant_picture}",
+            "apple_apple": "{apple_apple_picture}"
+          }
+        },
+        "apple_home_home_assistant": {
+          "title": "Apple Home",
+          "description": "{intro}\n\n{fold}{how_title}{fold_title_end}\n\n{how}\n\n{fold_end}\n\n{picture}",
+          "data": {
+            "apple_home_shown": "Show as (development only)",
+            "apple_detected": "​",
+            "apple_not_paired": "​",
+            "apple_home_assistant": "​",
+            "apple_apple": "​"
+          },
+          "data_description": {
+            "apple_detected": "{apple_detected_picture}",
+            "apple_not_paired": "{apple_not_paired_picture}",
+            "apple_home_assistant": "{apple_home_assistant_picture}",
+            "apple_apple": "{apple_apple_picture}"
+          }
+        },
+        "apple_home_apple": {
+          "title": "Apple Home",
+          "description": "{intro}\n\n{fold}{how_title}{fold_title_end}\n\n{how}\n\n{fold_end}\n\n{picture}",
+          "data": {
+            "apple_home_shown": "Show as (development only)",
+            "apple_detected": "​",
+            "apple_not_paired": "​",
+            "apple_home_assistant": "​",
+            "apple_apple": "​"
+          },
+          "data_description": {
+            "apple_detected": "{apple_detected_picture}",
+            "apple_not_paired": "{apple_not_paired_picture}",
+            "apple_home_assistant": "{apple_home_assistant_picture}",
+            "apple_apple": "{apple_apple_picture}"
+          }
+        },
+        "broadcast": {
+          "title": "Bluetooth broadcast",
+          "description": "{intro}\n\n{fold}{how_title}{fold_title_end}\n\n{how}\n\n{fold_end}\n\n{picture}"
+        },
+        "account_settings": {
+          "title": "Choose a Lockly account",
+          "data": {
+            "account": "Locks on the account"
+          }
+        },
+        "account_sign_in": {
+          "title": "Lockly account sign-in",
+          "description": "Remember applies to all locks on this account. Enter your email and password to sign in again or turn Remember on.",
+          "data": {
+            "email": "Email address",
+            "password": "Password",
+            "remember_login": "Remember my Lockly sign-in"
+          }
+        },
+        "logbook": {
+          "title": "{lock_name} Logbook settings",
+          "description": "{result}Logbook records lock activity, like the **Log** tab in the Lockly app. Use this page to enable the Logbook and manage the names you see in Home Assistant.\n\n{when}",
+          "data": {
+            "logbook": "Enable Logbook",
+            "sync": "Import names from Lockly"
+          },
+          "data_description": {
+            "logbook": "Turning this off stops new entries. Existing entries and saved names are kept.",
+            "sync": "Turn this on for a one-time names import from the **Access** tab in the Lockly app. When you press **Submit**, GATTspeed imports names for all locks on your account. New or changed names can replace your edits here."
+          },
+          "sections": {
+            "people": {
+              "name": "Names",
+              "description": "{people_intro}{people_more}",
+              "data": {
+                "n01": "{people_l01}",
+                "n02": "{people_l02}",
+                "n03": "{people_l03}",
+                "n04": "{people_l04}",
+                "n05": "{people_l05}",
+                "n06": "{people_l06}",
+                "n07": "{people_l07}",
+                "n08": "{people_l08}",
+                "n09": "{people_l09}",
+                "n10": "{people_l10}",
+                "n11": "{people_l11}",
+                "n12": "{people_l12}",
+                "n13": "{people_l13}",
+                "n14": "{people_l14}",
+                "n15": "{people_l15}",
+                "n16": "{people_l16}",
+                "n17": "{people_l17}",
+                "n18": "{people_l18}",
+                "n19": "{people_l19}",
+                "n20": "{people_l20}",
+                "n21": "{people_l21}",
+                "n22": "{people_l22}",
+                "n23": "{people_l23}",
+                "n24": "{people_l24}",
+                "n25": "{people_l25}",
+                "n26": "{people_l26}",
+                "n27": "{people_l27}",
+                "n28": "{people_l28}",
+                "n29": "{people_l29}",
+                "n30": "{people_l30}",
+                "n31": "{people_l31}",
+                "n32": "{people_l32}"
+              },
+              "data_description": {
+                "n01": "{people_h01}",
+                "n02": "{people_h02}",
+                "n03": "{people_h03}",
+                "n04": "{people_h04}",
+                "n05": "{people_h05}",
+                "n06": "{people_h06}",
+                "n07": "{people_h07}",
+                "n08": "{people_h08}",
+                "n09": "{people_h09}",
+                "n10": "{people_h10}",
+                "n11": "{people_h11}",
+                "n12": "{people_h12}",
+                "n13": "{people_h13}",
+                "n14": "{people_h14}",
+                "n15": "{people_h15}",
+                "n16": "{people_h16}",
+                "n17": "{people_h17}",
+                "n18": "{people_h18}",
+                "n19": "{people_h19}",
+                "n20": "{people_h20}",
+                "n21": "{people_h21}",
+                "n22": "{people_h22}",
+                "n23": "{people_h23}",
+                "n24": "{people_h24}",
+                "n25": "{people_h25}",
+                "n26": "{people_h26}",
+                "n27": "{people_h27}",
+                "n28": "{people_h28}",
+                "n29": "{people_h29}",
+                "n30": "{people_h30}",
+                "n31": "{people_h31}",
+                "n32": "{people_h32}"
+              }
+            }
+          }
+        },
+        "logbook_credentials": {
+          "title": "{lock_name} Logbook settings",
+          "description": "{result}Logbook records lock activity, like the **Log** tab in the Lockly app. Use this page to enable the Logbook and manage the names you see in Home Assistant.\n\n{when}",
+          "data": {
+            "logbook": "Enable Logbook",
+            "sync": "Import names from Lockly"
+          },
+          "data_description": {
+            "logbook": "Turning this off stops new entries. Existing entries and saved names are kept.",
+            "sync": "Turn this on for a one-time names import from the **Access** tab in the Lockly app. When you press **Submit**, GATTspeed imports names for all locks on your account. New or changed names can replace your edits here."
+          },
+          "sections": {
+            "people": {
+              "name": "Lockly admin",
+              "description": "{people_intro}The Admin in the Lockly app, regardless of which account you used to sign in. This name also applies to the admin PIN.{people_more}",
+              "data": {
+                "n01": "{people_l01}",
+                "n02": "{people_l02}",
+                "n03": "{people_l03}",
+                "n04": "{people_l04}",
+                "n05": "{people_l05}",
+                "n06": "{people_l06}",
+                "n07": "{people_l07}",
+                "n08": "{people_l08}",
+                "n09": "{people_l09}",
+                "n10": "{people_l10}",
+                "n11": "{people_l11}",
+                "n12": "{people_l12}",
+                "n13": "{people_l13}",
+                "n14": "{people_l14}",
+                "n15": "{people_l15}",
+                "n16": "{people_l16}",
+                "n17": "{people_l17}",
+                "n18": "{people_l18}",
+                "n19": "{people_l19}",
+                "n20": "{people_l20}",
+                "n21": "{people_l21}",
+                "n22": "{people_l22}",
+                "n23": "{people_l23}",
+                "n24": "{people_l24}",
+                "n25": "{people_l25}",
+                "n26": "{people_l26}",
+                "n27": "{people_l27}",
+                "n28": "{people_l28}",
+                "n29": "{people_l29}",
+                "n30": "{people_l30}",
+                "n31": "{people_l31}",
+                "n32": "{people_l32}"
+              },
+              "data_description": {
+                "n01": "{people_h01}",
+                "n02": "{people_h02}",
+                "n03": "{people_h03}",
+                "n04": "{people_h04}",
+                "n05": "{people_h05}",
+                "n06": "{people_h06}",
+                "n07": "{people_h07}",
+                "n08": "{people_h08}",
+                "n09": "{people_h09}",
+                "n10": "{people_h10}",
+                "n11": "{people_h11}",
+                "n12": "{people_h12}",
+                "n13": "{people_h13}",
+                "n14": "{people_h14}",
+                "n15": "{people_h15}",
+                "n16": "{people_h16}",
+                "n17": "{people_h17}",
+                "n18": "{people_h18}",
+                "n19": "{people_h19}",
+                "n20": "{people_h20}",
+                "n21": "{people_h21}",
+                "n22": "{people_h22}",
+                "n23": "{people_h23}",
+                "n24": "{people_h24}",
+                "n25": "{people_h25}",
+                "n26": "{people_h26}",
+                "n27": "{people_h27}",
+                "n28": "{people_h28}",
+                "n29": "{people_h29}",
+                "n30": "{people_h30}",
+                "n31": "{people_h31}",
+                "n32": "{people_h32}"
+              }
+            },
+            "pin": {
+              "name": "PINs",
+              "description": "{pin_intro}{pin_more}",
+              "data": {
+                "n01": "{pin_l01}",
+                "n02": "{pin_l02}",
+                "n03": "{pin_l03}",
+                "n04": "{pin_l04}",
+                "n05": "{pin_l05}",
+                "n06": "{pin_l06}",
+                "n07": "{pin_l07}",
+                "n08": "{pin_l08}",
+                "n09": "{pin_l09}",
+                "n10": "{pin_l10}",
+                "n11": "{pin_l11}",
+                "n12": "{pin_l12}",
+                "n13": "{pin_l13}",
+                "n14": "{pin_l14}",
+                "n15": "{pin_l15}",
+                "n16": "{pin_l16}",
+                "n17": "{pin_l17}",
+                "n18": "{pin_l18}",
+                "n19": "{pin_l19}",
+                "n20": "{pin_l20}",
+                "n21": "{pin_l21}",
+                "n22": "{pin_l22}",
+                "n23": "{pin_l23}",
+                "n24": "{pin_l24}",
+                "n25": "{pin_l25}",
+                "n26": "{pin_l26}",
+                "n27": "{pin_l27}",
+                "n28": "{pin_l28}",
+                "n29": "{pin_l29}",
+                "n30": "{pin_l30}",
+                "n31": "{pin_l31}",
+                "n32": "{pin_l32}",
+                "n33": "{pin_l33}",
+                "n34": "{pin_l34}",
+                "n35": "{pin_l35}",
+                "n36": "{pin_l36}",
+                "n37": "{pin_l37}",
+                "n38": "{pin_l38}",
+                "n39": "{pin_l39}",
+                "n40": "{pin_l40}",
+                "n41": "{pin_l41}",
+                "n42": "{pin_l42}",
+                "n43": "{pin_l43}",
+                "n44": "{pin_l44}",
+                "n45": "{pin_l45}",
+                "n46": "{pin_l46}",
+                "n47": "{pin_l47}",
+                "n48": "{pin_l48}",
+                "n49": "{pin_l49}",
+                "n50": "{pin_l50}",
+                "n51": "{pin_l51}",
+                "n52": "{pin_l52}",
+                "n53": "{pin_l53}",
+                "n54": "{pin_l54}",
+                "n55": "{pin_l55}",
+                "n56": "{pin_l56}",
+                "n57": "{pin_l57}",
+                "n58": "{pin_l58}",
+                "n59": "{pin_l59}",
+                "n60": "{pin_l60}",
+                "n61": "{pin_l61}",
+                "n62": "{pin_l62}",
+                "n63": "{pin_l63}",
+                "n64": "{pin_l64}"
+              },
+              "data_description": {
+                "n01": "{pin_h01}",
+                "n02": "{pin_h02}",
+                "n03": "{pin_h03}",
+                "n04": "{pin_h04}",
+                "n05": "{pin_h05}",
+                "n06": "{pin_h06}",
+                "n07": "{pin_h07}",
+                "n08": "{pin_h08}",
+                "n09": "{pin_h09}",
+                "n10": "{pin_h10}",
+                "n11": "{pin_h11}",
+                "n12": "{pin_h12}",
+                "n13": "{pin_h13}",
+                "n14": "{pin_h14}",
+                "n15": "{pin_h15}",
+                "n16": "{pin_h16}",
+                "n17": "{pin_h17}",
+                "n18": "{pin_h18}",
+                "n19": "{pin_h19}",
+                "n20": "{pin_h20}",
+                "n21": "{pin_h21}",
+                "n22": "{pin_h22}",
+                "n23": "{pin_h23}",
+                "n24": "{pin_h24}",
+                "n25": "{pin_h25}",
+                "n26": "{pin_h26}",
+                "n27": "{pin_h27}",
+                "n28": "{pin_h28}",
+                "n29": "{pin_h29}",
+                "n30": "{pin_h30}",
+                "n31": "{pin_h31}",
+                "n32": "{pin_h32}",
+                "n33": "{pin_h33}",
+                "n34": "{pin_h34}",
+                "n35": "{pin_h35}",
+                "n36": "{pin_h36}",
+                "n37": "{pin_h37}",
+                "n38": "{pin_h38}",
+                "n39": "{pin_h39}",
+                "n40": "{pin_h40}",
+                "n41": "{pin_h41}",
+                "n42": "{pin_h42}",
+                "n43": "{pin_h43}",
+                "n44": "{pin_h44}",
+                "n45": "{pin_h45}",
+                "n46": "{pin_h46}",
+                "n47": "{pin_h47}",
+                "n48": "{pin_h48}",
+                "n49": "{pin_h49}",
+                "n50": "{pin_h50}",
+                "n51": "{pin_h51}",
+                "n52": "{pin_h52}",
+                "n53": "{pin_h53}",
+                "n54": "{pin_h54}",
+                "n55": "{pin_h55}",
+                "n56": "{pin_h56}",
+                "n57": "{pin_h57}",
+                "n58": "{pin_h58}",
+                "n59": "{pin_h59}",
+                "n60": "{pin_h60}",
+                "n61": "{pin_h61}",
+                "n62": "{pin_h62}",
+                "n63": "{pin_h63}",
+                "n64": "{pin_h64}"
+              }
+            },
+            "fingerprint": {
+              "name": "Fingerprints",
+              "description": "{fingerprint_intro}{fingerprint_more}",
+              "data": {
+                "n01": "{fingerprint_l01}",
+                "n02": "{fingerprint_l02}",
+                "n03": "{fingerprint_l03}",
+                "n04": "{fingerprint_l04}",
+                "n05": "{fingerprint_l05}",
+                "n06": "{fingerprint_l06}",
+                "n07": "{fingerprint_l07}",
+                "n08": "{fingerprint_l08}",
+                "n09": "{fingerprint_l09}",
+                "n10": "{fingerprint_l10}",
+                "n11": "{fingerprint_l11}",
+                "n12": "{fingerprint_l12}",
+                "n13": "{fingerprint_l13}",
+                "n14": "{fingerprint_l14}",
+                "n15": "{fingerprint_l15}",
+                "n16": "{fingerprint_l16}",
+                "n17": "{fingerprint_l17}",
+                "n18": "{fingerprint_l18}",
+                "n19": "{fingerprint_l19}",
+                "n20": "{fingerprint_l20}",
+                "n21": "{fingerprint_l21}",
+                "n22": "{fingerprint_l22}",
+                "n23": "{fingerprint_l23}",
+                "n24": "{fingerprint_l24}",
+                "n25": "{fingerprint_l25}",
+                "n26": "{fingerprint_l26}",
+                "n27": "{fingerprint_l27}",
+                "n28": "{fingerprint_l28}",
+                "n29": "{fingerprint_l29}",
+                "n30": "{fingerprint_l30}",
+                "n31": "{fingerprint_l31}",
+                "n32": "{fingerprint_l32}"
+              },
+              "data_description": {
+                "n01": "{fingerprint_h01}",
+                "n02": "{fingerprint_h02}",
+                "n03": "{fingerprint_h03}",
+                "n04": "{fingerprint_h04}",
+                "n05": "{fingerprint_h05}",
+                "n06": "{fingerprint_h06}",
+                "n07": "{fingerprint_h07}",
+                "n08": "{fingerprint_h08}",
+                "n09": "{fingerprint_h09}",
+                "n10": "{fingerprint_h10}",
+                "n11": "{fingerprint_h11}",
+                "n12": "{fingerprint_h12}",
+                "n13": "{fingerprint_h13}",
+                "n14": "{fingerprint_h14}",
+                "n15": "{fingerprint_h15}",
+                "n16": "{fingerprint_h16}",
+                "n17": "{fingerprint_h17}",
+                "n18": "{fingerprint_h18}",
+                "n19": "{fingerprint_h19}",
+                "n20": "{fingerprint_h20}",
+                "n21": "{fingerprint_h21}",
+                "n22": "{fingerprint_h22}",
+                "n23": "{fingerprint_h23}",
+                "n24": "{fingerprint_h24}",
+                "n25": "{fingerprint_h25}",
+                "n26": "{fingerprint_h26}",
+                "n27": "{fingerprint_h27}",
+                "n28": "{fingerprint_h28}",
+                "n29": "{fingerprint_h29}",
+                "n30": "{fingerprint_h30}",
+                "n31": "{fingerprint_h31}",
+                "n32": "{fingerprint_h32}"
+              }
+            },
+            "ebadge": {
+              "name": "eBadges",
+              "description": "{ebadge_intro}{ebadge_more}",
+              "data": {
+                "n01": "{ebadge_l01}",
+                "n02": "{ebadge_l02}",
+                "n03": "{ebadge_l03}",
+                "n04": "{ebadge_l04}",
+                "n05": "{ebadge_l05}",
+                "n06": "{ebadge_l06}",
+                "n07": "{ebadge_l07}",
+                "n08": "{ebadge_l08}",
+                "n09": "{ebadge_l09}",
+                "n10": "{ebadge_l10}",
+                "n11": "{ebadge_l11}",
+                "n12": "{ebadge_l12}",
+                "n13": "{ebadge_l13}",
+                "n14": "{ebadge_l14}",
+                "n15": "{ebadge_l15}",
+                "n16": "{ebadge_l16}",
+                "n17": "{ebadge_l17}",
+                "n18": "{ebadge_l18}",
+                "n19": "{ebadge_l19}",
+                "n20": "{ebadge_l20}",
+                "n21": "{ebadge_l21}",
+                "n22": "{ebadge_l22}",
+                "n23": "{ebadge_l23}",
+                "n24": "{ebadge_l24}",
+                "n25": "{ebadge_l25}",
+                "n26": "{ebadge_l26}",
+                "n27": "{ebadge_l27}",
+                "n28": "{ebadge_l28}",
+                "n29": "{ebadge_l29}",
+                "n30": "{ebadge_l30}",
+                "n31": "{ebadge_l31}",
+                "n32": "{ebadge_l32}"
+              },
+              "data_description": {
+                "n01": "{ebadge_h01}",
+                "n02": "{ebadge_h02}",
+                "n03": "{ebadge_h03}",
+                "n04": "{ebadge_h04}",
+                "n05": "{ebadge_h05}",
+                "n06": "{ebadge_h06}",
+                "n07": "{ebadge_h07}",
+                "n08": "{ebadge_h08}",
+                "n09": "{ebadge_h09}",
+                "n10": "{ebadge_h10}",
+                "n11": "{ebadge_h11}",
+                "n12": "{ebadge_h12}",
+                "n13": "{ebadge_h13}",
+                "n14": "{ebadge_h14}",
+                "n15": "{ebadge_h15}",
+                "n16": "{ebadge_h16}",
+                "n17": "{ebadge_h17}",
+                "n18": "{ebadge_h18}",
+                "n19": "{ebadge_h19}",
+                "n20": "{ebadge_h20}",
+                "n21": "{ebadge_h21}",
+                "n22": "{ebadge_h22}",
+                "n23": "{ebadge_h23}",
+                "n24": "{ebadge_h24}",
+                "n25": "{ebadge_h25}",
+                "n26": "{ebadge_h26}",
+                "n27": "{ebadge_h27}",
+                "n28": "{ebadge_h28}",
+                "n29": "{ebadge_h29}",
+                "n30": "{ebadge_h30}",
+                "n31": "{ebadge_h31}",
+                "n32": "{ebadge_h32}"
+              }
+            },
+            "card": {
+              "name": "RFID cards",
+              "description": "{card_intro}{card_more}",
+              "data": {
+                "n01": "{card_l01}",
+                "n02": "{card_l02}",
+                "n03": "{card_l03}",
+                "n04": "{card_l04}",
+                "n05": "{card_l05}",
+                "n06": "{card_l06}",
+                "n07": "{card_l07}",
+                "n08": "{card_l08}",
+                "n09": "{card_l09}",
+                "n10": "{card_l10}",
+                "n11": "{card_l11}",
+                "n12": "{card_l12}",
+                "n13": "{card_l13}",
+                "n14": "{card_l14}",
+                "n15": "{card_l15}",
+                "n16": "{card_l16}",
+                "n17": "{card_l17}",
+                "n18": "{card_l18}",
+                "n19": "{card_l19}",
+                "n20": "{card_l20}",
+                "n21": "{card_l21}",
+                "n22": "{card_l22}",
+                "n23": "{card_l23}",
+                "n24": "{card_l24}",
+                "n25": "{card_l25}",
+                "n26": "{card_l26}",
+                "n27": "{card_l27}",
+                "n28": "{card_l28}",
+                "n29": "{card_l29}",
+                "n30": "{card_l30}",
+                "n31": "{card_l31}",
+                "n32": "{card_l32}"
+              },
+              "data_description": {
+                "n01": "{card_h01}",
+                "n02": "{card_h02}",
+                "n03": "{card_h03}",
+                "n04": "{card_h04}",
+                "n05": "{card_h05}",
+                "n06": "{card_h06}",
+                "n07": "{card_h07}",
+                "n08": "{card_h08}",
+                "n09": "{card_h09}",
+                "n10": "{card_h10}",
+                "n11": "{card_h11}",
+                "n12": "{card_h12}",
+                "n13": "{card_h13}",
+                "n14": "{card_h14}",
+                "n15": "{card_h15}",
+                "n16": "{card_h16}",
+                "n17": "{card_h17}",
+                "n18": "{card_h18}",
+                "n19": "{card_h19}",
+                "n20": "{card_h20}",
+                "n21": "{card_h21}",
+                "n22": "{card_h22}",
+                "n23": "{card_h23}",
+                "n24": "{card_h24}",
+                "n25": "{card_h25}",
+                "n26": "{card_h26}",
+                "n27": "{card_h27}",
+                "n28": "{card_h28}",
+                "n29": "{card_h29}",
+                "n30": "{card_h30}",
+                "n31": "{card_h31}",
+                "n32": "{card_h32}"
+              }
+            }
+          }
+        },
+        "logbook_switch_only": {
+          "title": "{lock_name} Logbook settings",
+          "description": "You can turn the Logbook on or off now. Once the lock is running and its names have loaded, you can edit or import names and labels.",
+          "data": {
+            "logbook": "Enable Logbook"
+          },
+          "data_description": {
+            "logbook": "Turning this off stops new entries. Existing entries and saved names are kept."
+          }
+        },
+        "names_signin": {
+          "title": "Sign in to Lockly for names",
+          "description": "Sign in to import names and labels for the locks on this account. **Remember my Lockly sign-in** controls whether GATTspeed saves your email address and password hash for future sign-ins.",
+          "data": {
+            "email": "Email address",
+            "password": "Password"
+          }
+        },
+        "names_signin_credentials": {
+          "title": "Sign in to Lockly for names",
+          "description": "Sign in to import names and labels for the locks on this account. **Remember my Lockly sign-in** controls whether GATTspeed saves your email address and password hash for future sign-ins.",
+          "data": {
+            "email": "Email address",
+            "password": "Password"
+          }
+        }
+      },
+      "error": {
+        "account_mismatch": "This sign-in does not match the selected Lockly account and its installed locks.",
+        "account_changed": "The account settings changed. Review them and try again.",
+        "cloud_auth": "Lockly did not accept that email address and password.",
+        "cloud_unreachable": "Could not reach the Lockly service. Check your internet connection and try again.",
+        "account_credentials_required": "Enter your Lockly email address and password.",
+        "account_storage": "Home Assistant could not save the Lockly account settings. Try again after checking its storage.",
+        "not_loaded": "The lock is not running in Home Assistant right now, so there is nowhere to save the names. Try again once it has started.",
+        "names_lock_not_found": "That account signed in, but this lock is not on it.",
+        "names_unreadable": "That account signed in, but Lockly did not return the list of people for this lock. Try again later.",
+        "credential_names_unreadable": "That account signed in, but Lockly did not return the names of this lock's PINs, fingerprints, eBadges and RFID cards. Try again later.",
+        "stored_login_rejected": "Lockly no longer accepts the sign-in stored for this lock. Sign in again below.",
+        "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue."
+      },
+      "abort": {
+        "account_unavailable": "This Lockly account is no longer available.",
+        "account_saved": "Lockly account settings saved.",
+        "account_storage": "Home Assistant could not save the Lockly account settings. Try again after checking its storage.",
+        "cloud_unavailable": "This build cannot sign in to Lockly: it was packaged without the keys that needs. Setup cannot continue.",
+        "logbook_saved": "Logbook settings saved.",
+        "settings_saved": "Settings saved.",
+        "unknown_component": "Lockly GATTspeed does not know this subentry, so it has no settings here."
+      }
     }
   },
   "triggers": {
-    "door_unlocked": {
-      "name": "Lockly A: Door unlocked",
-      "description": "Type A, one trigger for each thing that happens. When a lock is unlocked, by the person and the way you choose.",
-      "fields": {
-        "person": {
-          "name": "Who",
-          "description": "Leave empty for anyone."
-        },
-        "method": {
-          "name": "How",
-          "description": "Leave empty for every way."
-        }
-      }
-    },
-    "door_locked": {
-      "name": "Lockly A: Door locked",
-      "description": "Type A, one trigger for each thing that happens. When a lock is locked, by the person and the way you choose.",
-      "fields": {
-        "person": {
-          "name": "Who",
-          "description": "Leave empty for anyone."
-        },
-        "method": {
-          "name": "How",
-          "description": "Leave empty for every way."
-        }
-      }
-    },
-    "phone_arrived": {
-      "name": "Lockly A: Phone arrived home",
-      "description": "Type A, one trigger for each thing that happens. When the Paddock marks a phone home."
-    },
-    "phone_left": {
-      "name": "Lockly A: Phone left home",
-      "description": "Type A, one trigger for each thing that happens. When the Paddock marks a phone away."
-    },
-    "auto_unlock_connect_press": {
-      "name": "Lockly A: Auto Unlock connect press",
-      "description": "Type A, one trigger for each thing that happens. When an arriving phone makes Auto Unlock connect to the lock, with the phone's Auto Unlock switch on."
-    },
-    "auto_unlock_press": {
-      "name": "Lockly A: Auto Unlock press",
-      "description": "Type A, one trigger for each thing that happens. When Auto Unlock asks the lock to unlock for an arriving phone, with the phone's Auto Unlock switch on."
-    },
-    "all_in_one": {
-      "name": "Lockly B: All in one",
-      "description": "Lockly type B, one trigger for everything. Pick what happened, then which lock or phone, how and who.",
-      "fields": {
-        "what": {
-          "name": "What happened",
-          "description": "One thing."
-        },
-        "lock": {
-          "name": "Which lock",
-          "description": "Leave empty for every lock."
-        },
-        "phone": {
-          "name": "Which phone",
-          "description": "Leave empty for every phone."
-        },
-        "method": {
-          "name": "How",
-          "description": "Leave empty for every way."
-        },
-        "person": {
-          "name": "Who",
-          "description": "Type each name as the Logbook entry shows it. Leave empty for anyone."
-        }
-      }
-    },
     "dispatch_automation": {
       "name": "Lockly Dispatch Automation",
       "description": "When a lock is locked or unlocked, by the person and the way you choose.",
@@ -632,8 +1209,8 @@
   },
   "conditions": {
     "last_used_by": {
-      "name": "Lockly last used by",
-      "description": "Type D, a condition. True when the last person to use the lock is one you choose.",
+      "name": "Lockly last operator",
+      "description": "The last person to lock or unlock.",
       "fields": {
         "person": {
           "name": "Who",
@@ -646,11 +1223,27 @@
       }
     },
     "phone_home": {
-      "name": "Lockly phone is home",
-      "description": "Type D, a condition. True when the Paddock has the phone home."
+      "name": "Lockly phone home/away",
+      "description": "Checks whether a phone in the Paddock is home or away.",
+      "fields": {
+        "phone": {
+          "name": "Phone",
+          "description": "One phone in the Paddock."
+        },
+        "state": {
+          "name": "Phone is",
+          "description": "Home or away."
+        }
+      }
     }
   },
   "selector": {
+    "phone_state": {
+      "options": {
+        "home": "Home",
+        "not_home": "Away"
+      }
+    },
     "method": {
       "options": {
         "keypad": "PIN pad",
@@ -677,16 +1270,6 @@
         "ha_autolock": "Auto lock",
         "auto_unlock": "Auto Unlock",
         "other": "other"
-      }
-    },
-    "what": {
-      "options": {
-        "door_unlocked": "Door unlocked",
-        "door_locked": "Door locked",
-        "phone_arrived": "Phone arrived home",
-        "phone_left": "Phone left home",
-        "auto_unlock_connect_press": "Auto Unlock connect press",
-        "auto_unlock_press": "Auto Unlock press"
       }
     },
     "dispatch_method": {
@@ -746,6 +1329,14 @@
       "options": {
         "away": "Only when this phone is away",
         "always": "Always"
+      }
+    },
+    "apple_home_shown": {
+      "options": {
+        "detected": "Detected",
+        "not_paired": "Not paired",
+        "home_assistant": "Paired to Home Assistant",
+        "apple": "Paired to an Apple Home hub"
       }
     }
   }

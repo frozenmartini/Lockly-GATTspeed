@@ -22,6 +22,7 @@ import logging
 from typing import Any
 
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import (
@@ -30,12 +31,15 @@ from .const import (
     CONF_DOOR_CONTACT,
     CONF_LOCK_UUID,
     CONF_NAME_SHARED,
+    CONF_LOGBOOK,
     CONF_PUSH,
     CONF_WIFI_SET_UP,
+    DEFAULT_LOGBOOK,
     DEFAULT_PUSH,
     autolock_seconds,
 )
-from .account import account_key, stored_login
+from .account import account_key
+from .account_signin import SIGNAL, active_accounts
 from . import push_hub
 from . import fcm_hub
 from .link import LocklyLink
@@ -65,6 +69,7 @@ def _live_shape(entry: Any) -> dict[str, Any]:
         CONF_DOOR_CONTACT: entry.options.get(CONF_DOOR_CONTACT) or None,
         CONF_AUTOLOCK_DELAY: autolock_seconds(entry.options.get(CONF_AUTOLOCK_DELAY)),
         CONF_PUSH: bool(entry.options.get(CONF_PUSH, DEFAULT_PUSH)),
+        CONF_LOGBOOK: bool(entry.options.get(CONF_LOGBOOK, DEFAULT_LOGBOOK)),
     }
 
 
@@ -104,6 +109,10 @@ class _LiveOptions:
         (`fcm_hub.py`) this lock joined, or None."""
         self._push_lock = asyncio.Lock()
         self._push_closed = False
+        self._managed_account: str | None = None
+        self._session_state: str | None = None
+        """The account session's state last written to this lock's logs file
+        (`AccountSignIns.session_state`): only a change is written."""
         self._push_login = False
         """Whether a Lockly sign-in was stored when `async_updated` last
         looked: a sign-in that newly appears opens the listener's gate."""
@@ -168,8 +177,8 @@ class _LiveOptions:
             return None
         # A sign-in that went leaves the lock in the listener, but the fix
         # could check nothing for it (`fcm_hub._served`).
-        login = stored_login(self.entry)
-        if login is None or account_key(login[0]) != account_key(self._fcm_email):
+        email = self._push_tokens.email if self._push_tokens is not None else None
+        if email is None or account_key(email) != account_key(self._fcm_email):
             return None
         data = self.entry.data
         if data.get(CONF_NAME_SHARED) is True:
@@ -263,6 +272,56 @@ class _LiveOptions:
         self._push_logs = logs
         self._push_device_id = device_id
         self._push_login = tokens.email is not None
+        if (manager := active_accounts(self.hass)) is not None:
+            self._managed_account = manager.key_for(self.entry)
+        self.entry.async_on_unload(async_dispatcher_connect(
+            self.hass, SIGNAL, self._account_changed,
+        ))
+
+    @callback
+    def _account_changed(self, key: str) -> None:
+        manager = active_accounts(self.hass)
+        if self._push_closed or manager is None:
+            return
+        current = manager.key_for(self.entry)
+        previous = self._managed_account
+        if key not in (current, previous):
+            return
+        if previous is not None and previous != current:
+            manager.demand(previous, self.entry.entry_id, False)
+        self._managed_account = current
+        self._note_account_session()
+        self.hass.async_create_task(self._async_account_changed(), "update Lockly cloud sign-in")
+
+    async def _async_account_changed(self) -> None:
+        if self._push_closed:
+            return
+        await self._async_push_login_appeared()
+        await self.async_start_push()
+
+    @callback
+    def _note_account_session(self) -> None:
+        """Write `account_session` when the account's session is newly kept
+        for the push past its `exp`, or a kept one goes (rework #113). No
+        token and no email."""
+        manager = active_accounts(self.hass)
+        key = self._managed_account
+        logs = self._push_logs
+        if manager is None or key is None or logs is None:
+            return
+        state = manager.session_state(key)
+        previous, self._session_state = self._session_state, state
+        if state == previous:
+            return
+        if state == "kept_for_push":
+            logs("account_session", state="kept_for_push")
+        elif previous == "kept_for_push" and state is None:
+            logs("account_session", state="ended", why=manager.ended_reason(key))
+
+    def _account_demand(self, wanted: bool) -> None:
+        manager = active_accounts(self.hass)
+        if manager is not None and (key := manager.key_for(self.entry)):
+            manager.demand(key, self.entry.entry_id, wanted)
 
     def _push_option(self) -> bool:
         return bool(self.entry.options.get(CONF_PUSH, DEFAULT_PUSH))
@@ -284,6 +343,8 @@ class _LiveOptions:
         async with self._push_lock:
             if self._push_closed:
                 return
+            self._account_demand(self._push_option()
+                                 and self.entry.data.get(CONF_WIFI_SET_UP) is True)
             if push_hub.is_running(self.hass, self._push_email, self._push_device_id):
                 return
             if not self._push_option():
@@ -313,6 +374,8 @@ class _LiveOptions:
             # and only while the session is running: one that could not start
             # gives no Logbook on push.
             self.link.set_push_wanted(running)
+            # A session kept for the push at load is first written here.
+            self._note_account_session()
             # Cloud Notifications (rework #49), behind the same gate. An
             # optional ear never fails the lock.
             self._fcm_email = email
@@ -351,10 +414,11 @@ class _LiveOptions:
         is running, and let no later *Wi-Fi push* change start another."""
         async with self._push_lock:
             self._push_closed = True
+            self._account_demand(False)
             await self._async_stop_push_locked()
 
     async def _async_push_login_appeared(self) -> None:
-        """A Lockly sign-in stored after setup -- Options -> Sync names,
+        """A Lockly sign-in stored after setup -- a names sync on the Logbook page,
         or another lock's sign-in shared across the account -- opens the
         listener's gate (option on, sign-in stored), so it starts in place,
         with no reload, and the notification switches are checked (rework
@@ -382,6 +446,9 @@ class _LiveOptions:
             if self._push_option():
                 self.check_push_switches("sign_in")
         elif gone:
+            if active_accounts(self.hass) is not None:
+                await self.async_stop_push()
+                self.link.set_push_wanted(False)
             self._delete_push_notice("sign_in_gone")
 
     async def _async_apply_push(self) -> None:
@@ -393,19 +460,22 @@ class _LiveOptions:
             await self.async_start_push()
             self.check_push_switches("options")
         else:
+            self._account_demand(False)
             # Taken before the stop clears it: the account the lock is
             # forgotten on (rework #49).
             email = self._fcm_email or (self._push_tokens.email
                                         if self._push_tokens is not None else None)
+            key = self._managed_account if email is None else None
             await self.async_stop_push()
             self.link.set_push_wanted(False)  # the Logbook follows (#12)
             self._delete_push_notice("push_off")
             if self._push_logs is not None:
                 self._push_logs("cloud_push", enabled=False, reason="option_off")
-            if email and self._push_tokens is not None:
+            if key or (email and self._push_tokens is not None):
                 await fcm_hub.async_forget(
                     self.hass, email, self.entry.entry_id,
-                    self.entry.data.get(CONF_LOCK_UUID), self._push_tokens, self._push_logs)
+                    self.entry.data.get(CONF_LOCK_UUID), self._push_tokens, self._push_logs,
+                    **({"key": key} if key else {}))
 
     async def async_unload_homekit(self) -> None:
         """At unload: stop the trigger, and let no listener still running
@@ -438,6 +508,10 @@ class _LiveOptions:
             return
         self.applied = now
         self.link.logs("options_applied", keys=changed)
+        if CONF_LOGBOOK in changed:
+            # First, as at setup: the contact's and the push's own
+            # eligibility calls below must see the switch as it now is.
+            self.link.logbook_on = now[CONF_LOGBOOK]
         if CONF_DOOR_CONTACT in changed:
             self._apply_door_contact(now[CONF_DOOR_CONTACT])
         if CONF_DOOR_CONTACT in changed or CONF_AUTOLOCK_DELAY in changed:
@@ -446,6 +520,10 @@ class _LiveOptions:
                 now[CONF_AUTOLOCK_DELAY] if now[CONF_DOOR_CONTACT] else None)
         if CONF_PUSH in changed:
             await self._async_apply_push()
+        if CONF_LOGBOOK in changed:
+            # The Logbook switch (rework #108): the sensor's availability and
+            # the rows follow `logbook_eligible`; the event is left alone.
+            self.link.eligibility.changed()
 
     @callback
     def _apply_door_contact(self, contact: str | None) -> None:

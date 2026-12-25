@@ -21,6 +21,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import LOCK_SETTINGS, component_subentry_id
 from .entity import LocklyEntity
 from .link import LocklyLink
 from .models import LocklyGattspeedConfigEntry
@@ -53,7 +54,8 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     link = entry.runtime_data.link
-    async_add_entities(LocklyBinarySensor(link, d) for d in BINARY_SENSORS)
+    async_add_entities((LocklyBinarySensor(link, d) for d in BINARY_SENSORS),
+                       config_subentry_id=component_subentry_id(entry, LOCK_SETTINGS))
 
 
 class LocklyBinarySensor(LocklyEntity, BinarySensorEntity):

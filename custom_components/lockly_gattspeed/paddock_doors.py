@@ -183,21 +183,33 @@ def door_cards(hass: HomeAssistant, leaving: Any = None) -> tuple:
     """What the Paddock's doors are built from, sorted: one (source, the
     card's own door, serves no lock, chosen lock ids) per Sidecar card, from
     the cards' stored options; then one ("lock", entry id, door contact) per
-    lock with a contact. The association matters even when several locks
-    share a contact: moving a card's first lock to another contact changes
-    its door. `leaving` is a card being removed, left out."""
+    lock with a contact; then one ("only_lock", source, entry id) per card
+    that follows the house's only lock with none chosen, which a lock added
+    or removed changes (rework #115). The association matters even when
+    several locks share a contact: moving a card's first lock to another
+    contact changes its door. `leaving` is the Sidecar card being removed or
+    disabled (every board on it is left out), or one board."""
     from .sidecar_card import (CONF_SIDECAR_SOURCE, card_door, chosen_lock_ids,
-                               enabled_cards, serves_no_lock)
+                               chosen_locks, enabled_cards, locks_at, serves_no_lock)
 
+    staying = [e for e in enabled_cards(hass) if not _leaving(e, leaving)]
     cards = tuple(sorted(
         (str(e.data.get(CONF_SIDECAR_SOURCE) or ""), card_door(e), serves_no_lock(e),
          tuple(chosen_lock_ids(e)))
-        for e in enabled_cards(hass) if e is not leaving))
+        for e in staying))
     locks = tuple(sorted(
         ("lock", e.entry_id, str(e.options.get(CONF_DOOR_CONTACT)))
         for e in hass.config_entries.async_entries(DOMAIN)
         if is_lock(e) and e.options.get(CONF_DOOR_CONTACT)))
-    return cards + locks
+    only = tuple(sorted(
+        ("only_lock", str(e.data.get(CONF_SIDECAR_SOURCE) or ""), lock.entry_id)
+        for e in staying if not chosen_locks(hass, e) for lock in locks_at(hass, e)))
+    return cards + locks + only
+
+
+def _leaving(board: Any, leaving: Any) -> bool:
+    """Whether a board is `leaving`, or on the card that is."""
+    return leaving is not None and (board == leaving or getattr(board, "entry", None) is leaving)
 
 
 @callback
@@ -207,10 +219,12 @@ def async_check_paddock_doors(hass: HomeAssistant, logs: Logs | None,
     """Reload every set-up Paddock whose Sidecar doors have changed since its
     setup: a card's door, its role (with a lock or without), its chosen
     locks, or the card itself, added or removed (lockless Sidecar,
-    2026-10-04). The Paddock takes its doors at setup only.
+    2026-10-04); or a lock's contact, or the lock itself (rework #115). The
+    Paddock takes its doors at setup only.
 
-    Logged `sidecar_door_paddock_reload` to `logs`, the card's; to the
-    Paddock's own logs file when None (a removed card's is closed by then).
+    Logged `sidecar_door_paddock_reload` to `logs`, the card's or the
+    lock's; to the Paddock's own logs file when None (a removed card's is
+    closed by then, and a lock set up or removed names none).
     At startup the tuple is built from stored options on both sides, so
     nothing reloads. `pending` are Paddocks whose reload is already
     scheduled: their next setup reads the doors afresh, so they are left
@@ -220,8 +234,7 @@ def async_check_paddock_doors(hass: HomeAssistant, logs: Logs | None,
     for entry in hass.config_entries.async_entries(DOMAIN):
         data = getattr(entry, "runtime_data", None)
         if (not is_paddock(entry) or data is None or entry.entry_id in pending
-                or getattr(data, "reload_scheduled", False)
-                or not hasattr(hass.config_entries, "async_schedule_reload")):
+                or getattr(data, "reload_scheduled", False)):
             continue
         before = getattr(data, "door_cards", None)
         if before is None:

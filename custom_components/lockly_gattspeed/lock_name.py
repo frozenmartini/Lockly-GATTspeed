@@ -1,7 +1,7 @@
 """The lock's name from the Lockly app: which name is shown, and how a new one is applied.
 
 The name the app gives a lock ("Front Door") is saved in the entry as
-`CONF_APP_NAME` at setup, at reauth and at every Options -> Sync names. It
+`CONF_APP_NAME` at setup, at reauth and at every names sync (the Logbook page). It
 feeds three places: the card's title, the lock's device and the Logbook device
 (both through the link's name, which every entity's `DeviceInfo` reads).
 
@@ -121,8 +121,7 @@ def linked_device_info(hass: Any, link: Any, entry_id: str, key: str, model: str
     the device's identifier; it is linked to the lock's device by its registry
     id (`via_device`, the identifier form, is deprecated in core 2026.9.3 and
     stops working in 2027.8). The id goes into the constructor: setting a
-    device info like a dict is deprecated in 2026.12 and stops in 2027.12, and
-    setting the attribute fails before 2026.11, when device infos were dicts.
+    device info like a dict is deprecated in 2026.12 and stops in 2027.12.
     If the lock's device is not in the registry yet the link is left out, which
     costs the "connected via" line and nothing else; ask again when the entity
     is added and it is there."""
@@ -161,3 +160,15 @@ def retire_dispatch_device(hass: Any, entry: Any, address: str) -> tuple[int, bo
         return len(rows), False
     devices.async_remove_device(device.id)
     return len(rows), True
+
+
+def retire_lock_events(hass: Any, address: str) -> bool:
+    """Remove the registry row of the lock's event entity ("Lockly C events"),
+    which is no longer made: left there it would show as unavailable for good.
+    Returns whether there was one."""
+    entities = er.async_get(hass)
+    entity_id = entities.async_get_entity_id("event", DOMAIN, f"{address}_lock_events")
+    if entity_id is None:
+        return False
+    entities.async_remove(entity_id)
+    return True

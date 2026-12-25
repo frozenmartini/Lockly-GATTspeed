@@ -108,6 +108,10 @@ NO_TAIL = "no_tail"
 ends with it too (owner, 2026-10-17: no keepalive after an integration or Home
 Assistant restart), though it is not a maintenance read (`OWES_THROUGH`)."""
 
+WINDOW_ZERO = "window_zero"
+"""`link_released` reason when the window's length is 0 s: the link is let go
+the moment the work finishes (rework #118; an older-command lock's length)."""
+
 MAINTENANCE = frozenset({"poll", "status_refresh", "relock_watch", "nosensor_read",
                          "jam_check", "advert_read", "push_switches", "window_end_read",
                          "unread_push_read"})
@@ -321,8 +325,16 @@ class ManagerMixin:
             self.logs("link_finish", rule=NO_TAIL, after=after, **extra)
             await self._async_release(NO_TAIL)
             return
-        self.logs("link_finish", rule=WINDOW_TAIL, after=after,
-                  **({"release_kept": kept} if kept is not None else {}))
+        extra = {"release_kept": kept} if kept is not None else {}
+        if self.idle_window_s <= 0:
+            # A window of 0 s: let go the moment our work finishes (owner,
+            # 2026-12-18, rework #118: "The faster we let go, the better.").
+            # The older-command (`0x22`) lock's length: it sends no broadcast
+            # while the link is up, and nothing comes over the link unasked.
+            self.logs("link_finish", rule=WINDOW_TAIL, after=after, seconds=0, **extra)
+            await self._async_release(WINDOW_ZERO)
+            return
+        self.logs("link_finish", rule=WINDOW_TAIL, after=after, **extra)
         self._start_window(after)
 
     def _autolock_release_kept(self) -> str | None:
@@ -355,15 +367,21 @@ class ManagerMixin:
     # ── The idle window ───────────────────────────────────────────────────
 
     @property
-    def idle_window_default_s(self) -> float:
-        """The idle window every install runs, by the lock's motor command
-        (owner, 2026-12-12): `IDLE_WINDOW_OLDER_S` (30 s) on an
-        older-command (`0x22`) lock, `IDLE_WINDOW_S` (60 s) on a `0x52` lock
-        and while the model is not yet known (no status read has answered)."""
+    def older_command(self) -> bool:
+        """Whether this is an older-command (`0x22`) lock. False while the
+        model is not yet known (no status read has answered): until then the
+        lock is handled as a `0x52` lock."""
         caps = self.caps
-        if caps is not None and not caps.supports_82_cmd:
-            return IDLE_WINDOW_OLDER_S
-        return IDLE_WINDOW_S
+        return caps is not None and not caps.supports_82_cmd
+
+    @property
+    def idle_window_default_s(self) -> float:
+        """The idle window every install runs, by the lock's motor command:
+        `IDLE_WINDOW_OLDER_S` (0 s: let go when the work finishes; owner,
+        2026-12-18, rework #118) on an older-command (`0x22`) lock,
+        `IDLE_WINDOW_S` (60 s) on a `0x52` lock and while the model is not
+        yet known (no status read has answered)."""
+        return IDLE_WINDOW_OLDER_S if self.older_command else IDLE_WINDOW_S
 
     @property
     def idle_window_s(self) -> float:

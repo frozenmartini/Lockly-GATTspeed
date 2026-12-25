@@ -18,15 +18,18 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from types import MappingProxyType
 from typing import Any
 
 from bleak.exc import BleakError
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import CONF_ADDRESS, CONF_EMAIL, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
 )
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import (
     CONF_AUTOLOCK_DELAY,
@@ -35,18 +38,36 @@ from .const import (
     CONF_CREDENTIAL_NAMES,
     CONF_HOUSE_CODE,
     CONF_LOCK_UUID,
+    CONF_LOGBOOK,
     CONF_MASTER_CODE,
     CONF_PUSH_HEARD,
     CONF_USER_NAMES,
+    DEFAULT_LOGBOOK,
     DOMAIN,
+    LOCK_SETTINGS,
+    LOGBOOK_SETTINGS,
+    SUBENTRY_LOCK_COMPONENT,
+    SUBENTRY_LOGBOOK,
     autolock_seconds,
+    component_subentry_id,
+    logbook_device_key,
 )
 from .account import async_forget_entry, async_settle_accounts
+from .account_signin import AccountStorageError, accounts, active_accounts
 from . import clock
 from . import fcm_hub
-from .activity import ActivityCursor, UserNames
+from . import summary_picture
+from .activity import (
+    ActivityCursor,
+    ActivityRecord,
+    UserNames,
+    is_visible,
+    parse_slot,
+    record_slot,
+)
 from .credential_names import CredentialNames
-from .lock_name import retire_dispatch_device, shown_name
+from .name_edits import NameEdits
+from .lock_name import retire_dispatch_device, retire_lock_events, shown_name
 from .link import (
     CredentialError,
     LocklyError,
@@ -71,7 +92,9 @@ from .paddock import (
 )
 from .sidecar_card import (
     async_setup_sidecar,
+    async_refuse_old_card,
     async_unload_sidecar,
+    is_old_sidecar_card,
     is_sidecar_entry,
     note_lock_list_changed,
 )
@@ -117,8 +140,6 @@ objects at the setup's milestones) -- the one hook whose result is used."""
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
-    # The lock's "Lockly C events" (`event.py`, the automation types).
-    Platform.EVENT,
     Platform.LOCK,
     Platform.NUMBER,
     Platform.SENSOR,
@@ -167,6 +188,115 @@ def _refuse_held_back(entry: LocklyGattspeedConfigEntry) -> None:
     raise ConfigEntryError(translation_domain=DOMAIN, translation_key="not_enabled")
 
 
+LOCK_COMPONENTS: tuple[tuple[str, str], ...] = (
+    (LOCK_SETTINGS, "Lock"),
+    (LOGBOOK_SETTINGS, "Logbook"),
+)
+"""Each lock's two `lock_component` subentries: (unique ID, title)."""
+
+
+@callback
+def async_reconcile_lock_components(
+    hass: HomeAssistant, entry: LocklyGattspeedConfigEntry, logs: Any
+) -> None:
+    """Give the lock its *Lock* and *Logbook* subentries, and put its devices
+    and entities under them. Runs at every setup of a lock, before the
+    platforms and the update listener, so it fires no listener; it changes
+    nothing when everything is in place already.
+
+    1. A missing subentry is added, checked by unique ID first: Home Assistant
+       refuses a unique ID that exists.
+    2. The registry rows move, **entities first, then devices**. Moving a
+       device first would make Home Assistant delete every entity row still
+       on the old subentry, and one not added this run (a Logbook sensor of a
+       lock with no Logbook now, an overlay entity switched off) would lose
+       its row. The Logbook device goes to the Logbook subentry; every other
+       device of the entry, a leftover Dispatch device included, to the Lock
+       subentry. An entity row with no device stays where it is.
+    3. A legacy `logbook` subentry is removed last, after the moves: removing
+       a subentry deletes every device still on it. A title the user gave it
+       is kept for the new Logbook subentry.
+
+    One `lock_components_reconciled` record when anything changed. A failure
+    of the moves is logged with `error` and the setup goes on, so a migration
+    problem never keeps the door offline; the next setup tries again.
+    """
+    legacy = [sub for sub in entry.subentries.values()
+              if sub.subentry_type == SUBENTRY_LOGBOOK]
+    taken = {sub.unique_id for sub in entry.subentries.values()}
+    added = 0
+    for unique_id, title in LOCK_COMPONENTS:
+        if unique_id in taken:
+            continue
+        if unique_id == LOGBOOK_SETTINGS and legacy:
+            title = legacy[0].title or title
+        hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(
+                subentry_type=SUBENTRY_LOCK_COMPONENT,
+                unique_id=unique_id,
+                title=title,
+                data=MappingProxyType({}),
+            ),
+        )
+        added += 1
+    counts = {"subentries_added": added, "legacy_removed": 0,
+              "entities_moved": 0, "devices_moved": 0}
+    error: str | None = None
+    try:
+        _async_move_registry_rows(hass, entry, counts)
+    except Exception as err:  # noqa: BLE001 - a migration never keeps the lock offline
+        error = type(err).__name__
+    else:
+        for sub in legacy:
+            hass.config_entries.async_remove_subentry(entry, sub.subentry_id)
+            counts["legacy_removed"] += 1
+    if error is not None:
+        logs("lock_components_reconciled", **counts, error=error)
+    elif any(counts.values()):
+        logs("lock_components_reconciled", **counts)
+
+
+def _async_move_registry_rows(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry,
+                              counts: dict[str, int]) -> None:
+    """Step 2 of `async_reconcile_lock_components`: the entity rows of the
+    entry onto their device's subentry, then the devices. Counts what moved."""
+    lock_sub = component_subentry_id(entry, LOCK_SETTINGS)
+    logbook_sub = component_subentry_id(entry, LOGBOOK_SETTINGS)
+    logbook_device = (DOMAIN, logbook_device_key(entry.data[CONF_ADDRESS]))
+    devices = dr.async_get(hass)
+    wanted = {
+        device.id: logbook_sub if logbook_device in device.identifiers else lock_sub
+        for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
+    }
+    entities = er.async_get(hass)
+    for row in er.async_entries_for_config_entry(entities, entry.entry_id):
+        target = wanted.get(row.device_id)
+        if target is not None and row.config_subentry_id != target:
+            entities.async_update_entity(row.entity_id, config_subentry_id=target)
+            counts["entities_moved"] += 1
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        target = wanted.get(device.id)
+        if target is not None and device.config_subentry_id != target:
+            devices.async_update_device(device.id, new_config_subentry_id=target)
+            counts["devices_moved"] += 1
+
+
+async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
+    """Load account policy before any lock or notification listener starts."""
+    try:
+        await accounts(hass).async_load()
+    except AccountStorageError:
+        _LOGGER.error("Could not save Lockly account settings")
+    # The Lock gear's summary pictures. A failure here costs only the
+    # pictures, never a lock.
+    try:
+        await summary_picture.async_register_pictures(hass)
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("Could not serve the Lock settings pictures", exc_info=True)
+    return True
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: LocklyGattspeedConfigEntry
 ) -> bool:
@@ -190,6 +320,10 @@ async def async_setup_entry(
         # A GATTspeed Sidecar's own card (`sidecar_card.py`): no lock, no link.
         if not held_back_ready():
             _refuse_held_back(entry)
+        if is_old_sidecar_card(entry):
+            # One board's own card, from before the boards moved into one
+            # Sidecar card: deleted and added again by hand, never migrated.
+            await async_refuse_old_card(hass, entry)
         return await async_setup_sidecar(hass, entry)
 
     # The lock's Report Log (owner, 2026-10-07), before the setup's first
@@ -224,6 +358,10 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
     dst_next = clock.next_offset_change(clock.home_zone(hass), datetime.now(timezone.utc))
     logs("setup", address_len=len(address), **creds.to_log(),
          dst_next=dst_next.isoformat() if dst_next else None)
+    # The lock's Lock and Logbook subentries, and its devices and entities
+    # under them: before the platforms, which add each entity to its
+    # subentry, and before the update listener, so nothing fires.
+    async_reconcile_lock_components(hass, entry, logs)
 
     # How fast each radio has connected to this lock, kept across restarts
     # (owner, 2026-09-29): the radio race ranks radios by it. A missing or unreadable
@@ -267,6 +405,9 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
         hass, entry, address, lambda: link.name, logs))
     # Before `async_start`: a configured contact means no scheduled poll is
     # armed, and that decision is taken when the link starts.
+    # The Logbook switch (rework #108), before anything asks whether the lock
+    # has a Logbook (the door contact below does).
+    link.logbook_on = bool(entry.options.get(CONF_LOGBOOK, DEFAULT_LOGBOOK))
     door_contact: str | None = entry.options.get(CONF_DOOR_CONTACT) or None
     link.set_door_contact(door_contact)
     # Every Option applies live (K2): what the running link has, kept for the
@@ -321,7 +462,18 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
     # The changes that were waiting for a record before the restart
     # (`link_ours.restore_waiting`, rework #50).
     link.restore_waiting()
-    names = UserNames(hass, entry.entry_id)
+    # The names the user typed on the lock's Logbook page (rework #108),
+    # loaded before the sign-in's hand-off below so a sync's rule (Lockly's
+    # newer name wins) applies to it too.
+    edits = NameEdits(hass, entry.entry_id, logs)
+    await edits.async_load()
+    link.set_name_edits(edits)
+    logs("name_edits_loaded", **edits.to_log())
+    # A seen slot's delayed save is written now at unload (the Store's own
+    # save cancels its timer): a reload must not lose it, and a timer left
+    # behind must not write a removed lock's names back.
+    entry.async_on_unload(edits.async_save_if_changed)
+    names = UserNames(hass, entry.entry_id, edits)
     await names.async_load()
     if CONF_USER_NAMES in entry.data:
         # Left by the config flow's sign-in, which has no store to write to.
@@ -334,7 +486,7 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
         )
     link.set_user_names(names)
     logs("user_names_loaded", **names.to_log())
-    credentials = CredentialNames(hass, entry.entry_id)
+    credentials = CredentialNames(hass, entry.entry_id, edits)
     await credentials.async_load()
     if CONF_CREDENTIAL_NAMES in entry.data:
         # The same hand-off for the lock's PINs, fingerprints, eBadges and
@@ -350,6 +502,9 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
         )
     link.set_credential_names(credentials)
     logs("credential_names_loaded", **credentials.to_log())
+    # A slot the records used that has no name is noted, so the Logbook page
+    # offers a box for it (rework #108).
+    entry.async_on_unload(link.add_activity_listener(_seen_noter(link, edits)))
     # Whether a Lockly sign-in is stored -- never the email or the hash. The
     # account's one Repairs card is also settled here: raised while a lock of
     # the account has no hash, cleared once none has (a reauth reloads).
@@ -437,6 +592,12 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
                     logs("dispatch_device_retired", rows=rows, device=device)
             except Exception as err:  # noqa: BLE001 - a cleanup never fails the lock
                 logs("dispatch_device_retired", error=type(err).__name__)
+            # The same for the lock's event entity an earlier build made.
+            try:
+                if retire_lock_events(hass, address):
+                    logs("lock_events_retired")
+            except Exception as err:  # noqa: BLE001 - as above
+                logs("lock_events_retired", error=type(err).__name__)
             # The Logbook rows that wait for the name of the phone the door's
             # Sidecar heard (Steps N2, W5): fired unnamed at Home Assistant's
             # stop and at unload.
@@ -546,16 +707,18 @@ async def _async_setup_lock(hass: HomeAssistant, entry: LocklyGattspeedConfigEnt
     entry.async_on_unload(live.async_unload_homekit)
 
     # Every Option applies in place (owner, 2026-10-13, policy § 1
-    # *Switching*: "nothing need setup that need restart"): the options flow
-    # is a plain `OptionsFlow` and this listener applies what changed, with
-    # no reload and no link dropped. Home Assistant also calls it for a
-    # `data`-only update and for the keys runtime code writes into the
-    # options; neither changes what it compares, so neither applies anything.
+    # *Switching*: "nothing need setup that need restart"): the Lock and
+    # Logbook gears (`config_flow.LockComponentFlow`) write the entry's
+    # options and this listener applies what changed, with no reload and no
+    # link dropped. Home Assistant also calls it for a `data`-only update, for
+    # the keys runtime code writes into the options and for a subentry added
+    # or removed; none changes what it compares, so none applies anything.
     # Reauth updates the entry and schedules the reload itself
     # (`config_flow.py`): core reports `async_update_reload_and_abort` on an
     # entry with an update listener (2026.9.3; an error from 2026.12.0).
     entry.async_on_unload(entry.add_update_listener(live.async_updated))
-    # Every Sidecar card writes the lock it now follows (Step B #43).
+    # Every Sidecar card writes the lock it now follows (Step B #43), and the
+    # Paddock checks its doors (rework #115).
     note_lock_list_changed(hass, "lock_setup")
     return True
 
@@ -580,6 +743,30 @@ def _push_heard_saver(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry):
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, CONF_PUSH_HEARD: True})
     return save
+
+
+def _seen_noter(link: Any, edits: NameEdits):
+    """Note a visible record's slot when it has no shown name (rework #108):
+    `slot_key` decides which slot a record names, as `slot_name` does
+    (`record_slot`: never our own command, "Auto", or a record that moves no
+    bolt)."""
+    @callback
+    def _note(act: ActivityRecord) -> None:
+        if not is_visible(act):
+            return
+        found = parse_slot(record_slot(act.open_type, act.pwd_id, link.credential_names,
+                                       ours=link.sent_by_us(act)))
+        if found is None:
+            return
+        kind, key = found
+        if kind == "people":
+            named = link.user_names.get(key)
+        else:
+            store = link.credential_names_store
+            named = store.shown_name(kind, key) if store is not None else None
+        if not named:
+            edits.note_seen(kind, key)
+    return _note
 
 
 def _people_from_entry(handed: Any) -> list[tuple[int, str, str]]:
@@ -630,7 +817,8 @@ async def async_unload_entry(
             await data.link.logbook.async_close(outcome="unloaded")
         if isinstance(data.link.raw_log, Logs):
             await data.link.raw_log.async_close(outcome="unloaded")
-        # Every Sidecar card writes the lock it now follows (Step B #43).
+        # Every Sidecar card writes the lock it now follows (Step B #43), and
+        # the Paddock checks its doors (rework #115).
         note_lock_list_changed(hass, "lock_unload")
     return unloaded
 
@@ -717,9 +905,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: Any) -> None:
         await async_forget_paddock(hass, entry)
         return
     if is_sidecar_entry(entry):
-        # A Sidecar's card gone takes its door with it, or the door's board:
-        # the Paddock reloads without it. Its own logs file is closed by
-        # now, so the record goes to the Paddock's.
+        # The Sidecar card gone takes its boards' doors with it: the Paddock
+        # reloads without them. Their logs files are closed by now, so the
+        # record goes to the Paddock's. An old card has no boards: nothing
+        # changes.
         async_check_paddock_doors(hass, None, leaving=entry)
         return
     from homeassistant.helpers.storage import Store
@@ -728,9 +917,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: Any) -> None:
     from .radio_record import RadioRecordStore
     from .token_cache import async_remove_account_token
 
-    # Every Sidecar card writes the lock it now follows (Step B #43). Home
-    # Assistant has already dropped this entry from its list, so it is not
-    # among the locks. Before the storage removals, which can raise.
+    # Every Sidecar card writes the lock it now follows (Step B #43), and the
+    # Paddock checks its doors (rework #115). Home Assistant has already
+    # dropped this entry from its list, so it is not among the locks. Before
+    # the storage removals, which can raise.
     note_lock_list_changed(hass, "lock_removed")
     # The account's Repairs card must not outlive the last lock that needed it.
     # Before the storage removals, so one that raises cannot skip it.
@@ -739,16 +929,21 @@ async def async_remove_entry(hass: HomeAssistant, entry: Any) -> None:
     # (rework #49), signed with the account's token as stored: no renewal and
     # no sign-in, so a refused token cannot reach the other locks' sign-in.
     # Before the account's token goes.
-    email = entry.data.get(CONF_EMAIL)
-    if email:
+    manager = active_accounts(hass)
+    key = manager.key_for(entry) if manager else None
+    email = manager.email(key) if manager and key else entry.data.get(CONF_EMAIL)
+    if email or key:
         await fcm_hub.async_forget(hass, email, entry.entry_id, entry.data.get(CONF_LOCK_UUID),
-                                   None, fcm_hub.account_logs(hass, email))
+                                   None, fcm_hub.account_logs(hass, email),
+                                   **({"key": key} if key else {}))
     # The account's one token goes with its last lock entry (LC-16).
     await async_remove_account_token(hass, entry)
+    if manager is not None:
+        await manager.async_remove(entry)
     await RadioRecordStore(hass, entry.entry_id).async_remove()
     # The lock's people, its credentials' labels and its activity cursor go
     # with it too: a name never outlives the lock it was read for.
-    for suffix in ("names", "credentials", "activity"):
+    for suffix in ("names", "credentials", "renames", "activity"):
         await Store(hass, ENTRY_STORAGE_VERSION,
                     f"{DOMAIN}.{entry.entry_id}.{suffix}").async_remove()
 

@@ -144,13 +144,18 @@ APPLE_HOME = frozenset({
 CLOUD_TOKEN = frozenset({
     "cloud_token_loaded", "cloud_token_refused",
     "cloud_login", "cloud_login_failed", "cloud_login_rejected", "cloud_login_skipped",
+    # Rework #113: the session kept for the Wi-Fi push past its `exp`, and its
+    # end (`state` and `why` only; no email, no token).
+    "account_session",
 })
 
 LIFECYCLE = frozenset({
     "setup", "setup_failed", "setup_failed_protocol", "setup_failed_other",
-    "teardown_failed", "link_stopped", "options_applied",
+    "teardown_failed", "link_stopped", "options_applied", "lock_components_reconciled",
     "account_login", "user_names_loaded", "user_names_fetched",
     "credential_names_loaded", "credential_names_fetched",
+    "name_edits_loaded", "names_edited", "name_edits_dropped", "name_seen_noted",
+    "name_former_added", "phone_people_renamed", "phone_people_not_renamed",
 })
 
 SIGN_IN = frozenset({
@@ -159,8 +164,9 @@ SIGN_IN = frozenset({
     "roster_unreadable", "unavailable", "stored_login_rejected", "login_stored",
     "user_names_fetched", "account_login_shared", "lock_named",
     "credential_names_fetched", "credentials_unreadable",
+    "names_sync_skipped", "phone_people_renamed", "phone_people_not_renamed",
 })
-"""The setup, reauth and Names sign-in flows."""
+"""The setup, reauth and names-sync sign-in flows."""
 
 WHO_SENT = frozenset({
     "command", "command_result", "command_confirmed", "command_unconfirmed",
@@ -228,8 +234,8 @@ PADDOCK = frozenset({
     "sidecar_door_paddock_reload", "paddock_feed_late_reload",
 })
 """The Paddock: who is home, each door crossing and its verdict, the
-arrival presses. Phones by their masked names. A removed Sidecar card's `sidecar_door_paddock_reload`
-is written here, its card's own journal closed by then."""
+arrival presses. Phones by their masked names. The `sidecar_door_paddock_reload` of a removed Sidecar card
+(its own journal is closed by then) and of a lock set up or removed is written here."""
 
 SIDECAR_CARD = frozenset({
     "sidecar_setup", "sidecar_status", "sidecar_status_unavailable", "sidecar_role",
@@ -242,9 +248,11 @@ SIDECAR_CARD = frozenset({
     "sidecar_feed_paddock_reload", "sidecar_auto_unlock",
     "sidecar_door_paddock_reload",
     "sidecar_door", "sidecar_lock_here",
+    "sidecar_old_card_refused", "sidecar_boards_reload",
 })
 """A GATTspeed Sidecar's card: the board's status and role, its locks, its
-phone pairing (the phone's name masked; never its key or address)."""
+phone pairing (the phone's name masked; never its key or address), and the
+Sidecar card's boards added or deleted, or an old card refused."""
 
 CARDS = frozenset({
     "feed_sensor_renamed", "feed_sensor_rename_failed",
@@ -268,7 +276,7 @@ PUSH = frozenset({
     "fcm_hub", "fcm_register", "fcm_connected", "fcm_disconnect", "fcm_login_refused",
     "fcm_client_end", "fcm_alive", "fcm_push", "fcm_dropped", "fcm_unparsed",
     "fcm_paired", "fcm_name_wait", "dispatch", "dispatch_heard", "dispatch_device_retired",
-    "fcm_missing", "fcm_channel_check",
+    "lock_events_retired", "fcm_missing", "fcm_channel_check",
 })
 """The Wi-Fi push (public since Step W2, 2026-10): the listener's session
 (`cloud_push.py`: connected, refused, failed, stopped, the token's life,
@@ -299,11 +307,12 @@ automation event or the phone notification waited for the person's name, and
 how the wait ended),
 `dispatch` (one going out: the method, whether the event fired, whether a
 phone was notified and how many phones were held back by which rule, whether
-it was handed to the automation types, counts only), `dispatch_heard` (how a
+it was handed to the automation editor, counts only), `dispatch_heard` (how a
 thumbturn, key, Home Key or lock-button use's wait for the name heard at the
 door ended: a result slug and its time, never the name; 2026-12-10). The
 lock's setup writes `dispatch_device_retired` (what was left of the Dispatch device removed:
-counts, or an error class name). No name, text or entity id is in any of
+counts, or an error class name) and `lock_events_retired` (the
+lock's old event entity removed, or an error class name). No name, text or entity id is in any of
 them."""
 
 HOUSE_JOURNALS = frozenset({"paddock", "sidecar", "phonefeed"})

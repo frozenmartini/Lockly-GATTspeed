@@ -1,6 +1,6 @@
 """The home's phones and their notification rules: who gets a lock's phone notification.
 
-The phones are the sub-entries of the one Lockly GATTspeed Paddock entry.
+The phones are the sub-entries of the one Paddock entry.
 Each may carry a `notify` dict, written by the Paddock's phone form
 (`config_flow.PaddockPhoneFlow`): where the notification goes, which locks,
 when (only when the phone is away, or always), what tells that it is home,
@@ -145,13 +145,14 @@ def wants_method(phone: Phone, methods: Iterable[str]) -> bool:
 
 
 def refusal(hass: Any, phone: Phone, *, locked: bool | None, methods: tuple[str, ...],
-            user: Any, people: Iterable[str]) -> str | None:
+            user: Any, people: Iterable[str], former: Iterable[str] = ()) -> str | None:
     """None when this phone gets the notification, else why not, in one
     word: `direction`, `method`, `people` or `home`. The lock is judged by
     the caller. `locked` None (a jam, a record that moved no bolt) passes the
     direction. `methods` is the going out's method, or the candidates of a
     notification that names a person and no method. The people are compared
-    as the door trigger's Who compares them, on the same values."""
+    as the door trigger's Who compares them, on the same values, the slot's
+    former names (`former`, rework #108) included."""
     if locked is not None:
         action = ACTION_LOCKED if locked else ACTION_UNLOCKED
         if action not in phone.actions:
@@ -163,7 +164,7 @@ def refusal(hass: Any, phone: Phone, *, locked: bool | None, methods: tuple[str,
         record = door_record(entry_id="", lock_name=None, lock_entity_id=None,
                              sensor_entity_id=None, locked=bool(locked), method=method,
                              user=user, people=people)
-        if not who_matches(record["user"], record["people"], phone.people):
+        if not who_matches(record["user"], record["people"], phone.people, former):
             return "people"
     if phone.when != WHEN_ALWAYS:
         state = hass.states.get(phone.home) if phone.home else None

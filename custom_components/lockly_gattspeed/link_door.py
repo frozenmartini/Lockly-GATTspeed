@@ -5,7 +5,9 @@ When it opens, this file reads the lock once, rate-capped; when it closes and
 the Home Assistant auto-lock does not take the close, it reads the lock's log
 at once (rework #67, owner 2026-12-04; #74), unless the opening's read is still
 running. The same on every lock, Apple Home in use or not (Step BD,
-2026-11-03). It is one part of `LocklyLink`, which takes it in as a base
+2026-11-03), except an older-command (`0x22`) lock: there a door move reads
+nothing and connects for nothing, and only arms or cancels the Home Assistant
+auto-lock (rework #118). It is one part of `LocklyLink`, which takes it in as a base
 class; the connection object is in `link.py`.
 """
 
@@ -26,8 +28,9 @@ class DoorMixin:
     timer. A close the Home Assistant auto-lock does not take (it is off, or
     at 0 s has nothing to send) reads the lock's log at once, with no gap, but
     not while the opening's read runs (rework #67, #74); a close it takes is
-    read by its confirm. An opening cancels the auto-lock, and so do a
-    contact going unavailable or replaced. A
+    read by its confirm. On an older-command (`0x22`) lock no door move is
+    read, at either end (rework #118). An opening cancels the auto-lock, and
+    so do a contact going unavailable or replaced. A
     `closed` with nothing known before it is not a door move and does none of
     this (owner, 2026-10-21): the contact's first state after setup or an
     Options swap, or its return from an outage with the door shut or never
@@ -47,8 +50,9 @@ class DoorMixin:
     Host methods it calls: `_arm_autolock` and `_cancel_autolock` (the Home
     Assistant auto-lock's, `link_autolock.py`); `_arm_poll` and `_disarm_poll`
     (`link_status.py`, a contact changed in Options); `_auto_unlock_door` (Auto
-    Unlock's flow, `link_hold.py`); `_may_connect_to_read` (the manager's,
-    `link_manager.py`); `_async_log_until_answered` and
+    Unlock's flow, `link_hold.py`); `_may_connect_to_read` and the
+    `older_command` property (the manager's, `link_manager.py`: an
+    older-command lock reads nothing on a door move, rework #118); `_async_log_until_answered` and
     `_schedule_log_read` (the access log's, `link_activity.py`) and `_fire`, in
     `link.py`.
     """
@@ -120,7 +124,8 @@ class DoorMixin:
         unknown or unavailable: recorded, no read. A `closed` with nothing
         known before it is not a move: recorded, no read, nothing armed.
         `door_open` follows the contact immediately; the bolt's position
-        follows the read.
+        follows the read. On an older-command (`0x22`) lock nothing is read
+        after the auto-lock is armed or cancelled (rework #118).
         """
         before, self.door_open = self.door_open, is_open
         held, self._door_before_outage = self._door_before_outage, None
@@ -163,6 +168,15 @@ class DoorMixin:
                 # auto-lock that never confirms reads the close instead
                 # (`_read_close_left_to_autolock`).
                 self.logs("door_contact", state=state, read="autolock")
+                return
+            if self.older_command:
+                # An older-command (`0x22`) lock: a door move reads nothing
+                # and connects for nothing (owner, 2026-12-18, rework #118:
+                # "the holding idea would be dropped. No early connection.").
+                # Its broadcast is the state; the door sensor serves the Home
+                # Assistant auto-lock, armed above.
+                self.logs("door_contact", state=state, read="skipped",
+                          reason="older_lock")
                 return
             if not is_open:
                 # A close the Home Assistant auto-lock did not take: it is off,
@@ -227,7 +241,9 @@ class DoorMixin:
         does not take (it is off, or at 0 s it declines) is read at once in
         `async_contact_changed` (rework #67, #74); nothing is armed here."""
         self._close_read_to_autolock = False
-        if is_open or self._stopping:
+        if is_open or self._stopping or self.older_command:
+            # An older-command lock: no read of the close, the auto-lock's
+            # stand-in included (rework #118). Its own confirm is unchanged.
             return
         if self._autolock_delay is not None:
             # Our auto-lock's confirm reads the log after the close, at any

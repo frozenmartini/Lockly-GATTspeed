@@ -69,7 +69,7 @@ class Answer:
     name is a Paddock phone's, initials, or a name two users share.
     `names` is each person who passed, loudest first: the one name, or
     everyone behind the initials; empty with no
-    name. It is for the automation types only and never goes into a logs
+    name. It is for the automation editor only and never goes into a logs
     record (`to_log` leaves it out)."""
 
     kind: str
@@ -284,7 +284,9 @@ class RowHold:
                                  link.user_names, ours=row.ours, presser=row.presser,
                                  heard_name=name, credentials=link.credential_names)
         held_s = round(max(0.0, (self._now() - row.read_at).total_seconds()), 1)
-        eligible = row.data is not None
+        # A row held for a name keeps the data set at its read; only the
+        # Logbook switch is asked again (rework #108).
+        eligible = row.data is not None and getattr(link, "logbook_on", True)
         try:
             self._record_fired(row, answer, user, message, name, held_s, eligible, flushed)
         except Exception as err:  # noqa: BLE001 - the Logbook event below still goes

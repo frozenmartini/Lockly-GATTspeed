@@ -1,0 +1,168 @@
+<!-- Roboto © 2011 Google Inc., Apache License 2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="125" viewBox="0 0 350 125" role="img" aria-labelledby="title facts">
+  <title id="title">When updates arrive</title>
+  <desc id="facts">Lock state — After a Home Assistant command. Dispatch — No feed. Logbook — No feed.</desc>
+  <style>
+    
+    
+    
+    :root {
+      color-scheme:light dark;
+      --ink:#202020; --sub:#505050; --paper:#fff; --edge:#c2c2c2;
+      --low:#f3f3f3; --back:#dcdcdc; --shadow:#222; --wash:#ffe7ad; --marker:#f9b821;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --ink:#f5f5f5; --sub:#c4c4c4; --paper:#2d2d2d; --edge:#626262;
+        --low:#363636; --back:#525252; --shadow:#000; --wash:#1b403c; --marker:#43c6b5;
+      }
+    }
+    text { font-family:gs,Roboto,sans-serif; fill:var(--ink); }
+    .section, .tag {
+      fill:var(--sub); font-size:11px; font-weight:600;
+      text-transform:uppercase; letter-spacing:.4px;
+    }
+    /* Centre the pair using the local font's natural advance, including the icon. */
+    @supports (transform-box:fill-box) {
+      .label { transform-box:fill-box; transform:translateX(-50%); }
+    }
+    .name { font-size:14px; letter-spacing:-.26px; font-weight:700; }
+    .symbol { stroke:var(--ink); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    .time { text-anchor:middle; font-variant-numeric:tabular-nums; }
+    .note { font-size:12px; font-weight:450; letter-spacing:-.1px; }
+    .answer { font-size:16px; font-weight:680; letter-spacing:-.38px; }
+    .short { font-size:20px; font-weight:680; letter-spacing:-.64px; }
+    .absent { font-size:16px; font-weight:600; letter-spacing:-.46px; fill:var(--sub); }
+    .pen { fill:var(--marker); opacity:.38; animation:mark 15s cubic-bezier(.38,.06,.24,1) infinite both; }
+    .later { animation-delay:.65s; }
+    @keyframes mark {
+      0%, 2% { transform:scaleX(0); opacity:.55; }
+      7.6%, 16% { transform:scaleX(1); opacity:.55; }
+      26.8%, 100% { transform:scaleX(1); opacity:0; }
+    }
+    @media (prefers-reduced-motion:reduce) { .pen { animation:none; } }
+
+    .body { font-size:13px; font-weight:400; letter-spacing:-.05px; }
+    .title { font-size:17px; letter-spacing:-.3px; font-weight:700; }
+  /* The diagonal x + y = -9 stays fixed while the free end of the fold moves.
+   Round 8 D's smaller inward tuck keeps the long "command" line clear. */
+@media (prefers-reduced-motion:no-preference) {
+  .corner {
+    transform-origin:-4.5px -4.5px;
+    animation:curl 5.6s ease-in-out infinite;
+  }
+  .middle .corner { animation-delay:-2.8s }
+  .command .corner { animation-name:tuck }
+}
+@keyframes curl {
+  0%,12%,90%,100% { transform:matrix(1,0,0,1,0,0) }
+  53% { transform:matrix(1.36,.36,.36,1.36,0,0) }
+}
+@keyframes tuck {
+  0%,12%,90%,100% { transform:matrix(1,0,0,1,0,0) }
+  53% { transform:matrix(.76,-.24,-.24,.76,0,0) }
+}
+.far { display:none }
+@media (prefers-color-scheme:dark) { .far { display:inline; fill:#000; opacity:.7 } }
+@font-face{font-family:gs;font-weight:700;src:url('data:font/woff2;base64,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')}.command-line{font-size:13px;font-weight:700;letter-spacing:-.1px}</style>
+  <defs>
+    <linearGradient id="stock" x2=".12" y2="1">
+      <stop stop-color="var(--paper)" /><stop offset=".58" stop-color="var(--paper)" />
+      <stop offset="1" stop-color="var(--low)" />
+    </linearGradient>
+    <linearGradient id="turned" x1=".1" y1=".05" x2=".82" y2=".95">
+      <stop stop-color="var(--back)" /><stop offset=".62" stop-color="var(--paper)" />
+      <stop offset="1" stop-color="var(--edge)" />
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-200%" width="120%" height="500%">
+      <feGaussianBlur stdDeviation="1.1" />
+    </filter>
+    <pattern id="fibres" width="37" height="23" patternUnits="userSpaceOnUse">
+      <path d="m3 7 3-.3m11 8 1-.15m-8 5 1.5-.1m8-16 2.5.1m8 6 3-.15m-7 9 1.6.1" stroke="var(--ink)" stroke-opacity=".042" stroke-width=".65" stroke-linecap="round" />
+    </pattern>
+    
+    <g id="stroke">
+      <path d="M0 2.3 9 1.1Q43 .1 74 .5L96 0 93.4 3.2 95 3.3 92.2 7.4 93.5 8                89 10Q49 9.5 21 11L1 12.4 3.2 9 .5 9.2 2.5 6Z" />
+      <path d="M2 1Q27-.8 72-.4L22 1.2ZM11 12.6Q47 9.6 94 10.4L68 11.2ZM90 1 98 0 94 5Z" opacity=".68" />
+    </g>
+    
+    <g id="fold">
+      <path d="M-10.6-.4Q-10.8-9.2-9.9-10L-.4-9-9 0Z" fill="var(--shadow)" opacity=".13" />
+      <path d="M-9 0Q-8.3-3.6-9-9Q-4.5-8.3 0-9Z" fill="url(#turned)" stroke="var(--edge)" stroke-width=".8" stroke-linejoin="round" />
+    </g>
+  <g id="broad"><path fill-rule="evenodd" d="M4 1.1Q10.9 0.8 14.4 0.8Q17.9 0.8 21.3 0.8Q24.8 0.9 28.2 0.9Q31.7 0.9 35.2 0.8Q38.6 0.7 42.1 0.6Q45.6 0.5 49 0.5Q52.5 0.5 56 0.7Q59.4 0.9 62.9 1.2Q66.4 1.5 69.8 1.7Q73.3 2 76.8 2Q80.2 2.1 83.7 2Q87.1 1.9 90.6 1.8Q94.1 1.7 97.5 1.7L101 1.7L107.8 1.9Q109.5 3 107.6 4.1L103.6 4.5Q105.3 5.7 103.4 6.8L105.2 7.2Q106.9 8 105 8.7L105.2 9.1Q106.9 10.2 105 11.3L101.8 11.7Q103.5 12.9 101.6 14.1L101.8 14.5Q103.5 15.9 101.6 17.2L103.6 17.6Q105.3 18.3 103.4 18.9L101.8 19.3Q103.5 20.3 101.6 21.1L107 21.5Q108.7 22.2 106.8 22.8L103.6 23.2Q105.3 24.6 103.4 26L107.8 26.4Q109.5 28 107.6 29.5L101 29.8Q94.1 29.2 90.6 29Q87.1 28.8 83.7 28.8Q80.2 28.9 76.8 29.2Q73.3 29.4 69.8 29.6Q66.4 29.8 62.9 29.8Q59.4 29.8 56 29.8Q52.5 29.8 49 29.9Q45.6 30 42.1 30.2Q38.6 30.5 35.2 30.6Q31.7 30.8 28.2 30.7Q24.8 30.7 21.3 30.4Q17.9 30.1 14.4 29.9Q10.9 29.6 7.5 29.6L4 29.5L1.9 27.5L0.8 22.3L1.1 15.5L2.6 9.3L2.5 2.6ZM54.3 22.3Q63.4 22.3 67.9 22.2Q72.4 22.1 76.9 21.9Q81.4 21.8 85.9 21.9Q90.5 22.1 95 22L99.5 22L99.5 22.2Q90.5 22.5 85.9 22.6Q81.4 22.6 76.9 22.6Q72.4 22.7 67.9 22.6Q63.4 22.6 58.8 22.5L54.3 22.4ZM64.4 17.1Q72.5 16.9 76.6 16.8Q80.6 16.6 84.6 16.5Q88.7 16.4 92.7 16.4Q96.7 16.4 100.8 16.4L104.8 16.5L104.8 16.7Q96.7 16.9 92.7 17.1Q88.7 17.2 84.6 17.2Q80.6 17.1 76.6 17.2Q72.5 17.3 68.5 17.2L64.4 17.2ZM63.2 10.5Q70.8 10.4 74.7 10.2Q78.5 10 82.3 10.1Q86.2 10.2 90 10.1Q93.8 10 97.7 10.2L101.5 10.3L101.5 10.5Q93.8 10.9 90 11Q86.2 11.2 82.3 11.1Q78.5 11.1 74.7 11.1Q70.8 11 67 10.9L63.2 10.8ZM89.6 27.5Q91.4 27.6 92.3 27.5Q93.2 27.3 94.1 27.3Q95 27.4 95.9 27.4Q96.8 27.4 97.7 27.6L98.6 27.8L98.6 28Q96.8 28 95.9 28Q95 28 94.1 28.1Q93.2 28.3 92.3 28.2Q91.4 28.1 90.5 28L89.6 27.8ZM49.6 12.6Q51.6 12.4 52.6 12.2Q53.7 12 54.7 12.1Q55.7 12.2 56.7 12.1Q57.8 12.1 58.8 12.2L59.8 12.3L59.8 12.5Q57.8 12.6 56.7 12.7Q55.7 12.9 54.7 12.9Q53.7 12.9 52.6 12.9Q51.6 12.8 50.6 12.8L49.6 12.8ZM66.2 6.8Q70.1 6.7 72.1 6.6Q74.1 6.5 76 6.5Q78 6.4 80 6.6Q81.9 6.7 83.9 6.8L85.9 6.8L85.9 7Q81.9 7.3 80 7.3Q78 7.3 76 7.3Q74.1 7.3 72.1 7.2Q70.1 7.1 68.1 7L66.2 7ZM35.8 26Q40.9 26.1 43.5 26Q46 25.8 48.6 25.8Q51.1 25.9 53.7 26Q56.3 26.1 58.8 26.2L61.4 26.4L61.4 26.5Q56.3 26.4 53.7 26.5Q51.1 26.5 48.6 26.5Q46 26.6 43.5 26.6Q40.9 26.5 38.3 26.4L35.8 26.2ZM66.4 5.3Q68.7 5.2 69.9 5.1Q71 5 72.1 5Q73.3 5 74.4 5Q75.5 5.1 76.7 5.2L77.8 5.3L77.8 5.5Q75.5 5.6 74.4 5.5Q73.3 5.5 72.1 5.6Q71 5.6 69.9 5.6Q68.7 5.7 67.6 5.6L66.4 5.5ZM28.3 14.4Q31.3 14 32.9 13.9Q34.4 13.8 35.9 13.9Q37.4 14 39 14.1Q40.5 14.2 42 14.3L43.5 14.4L43.5 14.6Q40.5 14.7 39 14.9Q37.4 15.1 35.9 14.9Q34.4 14.7 32.9 14.6Q31.3 14.6 29.8 14.5L28.3 14.5ZM36.8 3.2Q38.8 3.1 39.8 3Q40.9 3 41.9 3Q42.9 3 43.9 3Q44.9 3 46 3L47 3L47 3.1Q44.9 3.3 43.9 3.4Q42.9 3.5 41.9 3.5Q40.9 3.5 39.8 3.5Q38.8 3.6 37.8 3.4L36.8 3.3ZM83.2 19.4Q86.7 19.2 88.4 19.1Q90.1 19 91.8 19.1Q93.6 19.1 95.3 19.1Q97 19.2 98.8 19.2L100.5 19.3L100.5 19.4Q97 19.6 95.3 19.6Q93.6 19.6 91.8 19.7Q90.1 19.8 88.4 19.8Q86.7 19.7 84.9 19.6L83.2 19.6ZM43.1 8.3Q48 8.5 50.5 8.3Q52.9 8.1 55.4 8.2Q57.9 8.3 60.3 8.2Q62.8 8.2 65.3 8.3L67.7 8.4L67.7 8.5Q62.8 8.6 60.3 8.7Q57.9 8.8 55.4 8.7Q52.9 8.7 50.5 8.7Q48 8.7 45.5 8.6L43.1 8.5Z" /></g></defs>
+  <g transform="translate(0 0)">
+  <text class="section" x="21" y="19">When updates arrive</text>
+  <text class="tag" x="338" y="19" text-anchor="end">Local only</text>
+  <g transform="translate(81 44)">
+    <g class="label" transform="translate(-45.96 0)">
+      <g class="symbol" transform="translate(-3.588 -13.616) scale(0.92)">
+        <path d="M6.4 8.5V6.4a3.6 3.6 0 1 1 7.2 0v2.1" fill="none" />
+        <path d="M3.9 8.5h12.2v6.7l-2.7 2.7H3.9Z" fill="var(--paper)" />
+        <path d="M13.4 17.9v-2.7h2.7M9.6 11.8v2.3" fill="none" />
+      </g>
+      <text class="name" x="17.414" y="0">Lock state</text>
+    </g>
+  </g>
+  <g transform="translate(195 44)">
+    <g class="label" transform="translate(-42.09 0)">
+      <g class="symbol" transform="translate(-1.288 -13.616) scale(0.92)">
+        <path d="m1.4 8.5 17.1-6-4.1 15-4.8-4.9-2.3 3 .2-5.1Z" fill="var(--paper)" />
+        <path d="m7.5 10.5 11-8-8.9 10.1" fill="var(--back)" />
+      </g>
+      <text class="name" x="20.672" y="0">Dispatch</text>
+    </g>
+  </g>
+  <g transform="translate(289 44)">
+    <g class="label" transform="translate(-41.24 0)">
+      <g class="symbol" transform="translate(-1.932 -13.616) scale(0.92)">
+        <path d="M10 5.4 2.1 3.8v11.5l7.9 1.6 7.9-2.2V3.2Z" fill="var(--paper)" />
+        <path d="M10 5.4v11.5l7.9-2.2V3.2Z" fill="var(--back)" />
+        <path d="m15.4 4 .05 3 2.45-.8" fill="none" />
+      </g>
+      <text class="name" x="19.976" y="0">Logbook</text>
+    </g>
+  </g>
+  <g class="paper" transform="translate(19 54)">
+    <g class="far"><filter id="lift-0" filterUnits="userSpaceOnUse" x="-15" y="0" width="151" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H116L120 60.5Q60.5 63.5 1 61.5Z" filter="url(#lift-0)" /></g><path d="M1 59Q62 60.5 120 55L113 61.3Q62 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H124V51L115 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H124V51L115 60H0Z" fill="url(#fibres)" />
+    <g class="command" transform="translate(124 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g class="paper" transform="translate(153 54)">
+    <g class="far"><filter id="lift-1" filterUnits="userSpaceOnUse" x="-15" y="0" width="111" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H76L80 60.5Q40.5 63.5 1 61.5Z" filter="url(#lift-1)" /></g><path d="M1 59Q42 60.5 80 55L73 61.3Q42 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H84V51L75 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H84V51L75 60H0Z" fill="url(#fibres)" />
+    <g class="middle" transform="translate(84 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g class="paper" transform="translate(247 54)">
+    <g class="far"><filter id="lift-2" filterUnits="userSpaceOnUse" x="-15" y="0" width="111" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H76L80 60.5Q40.5 63.5 1 61.5Z" filter="url(#lift-2)" /></g><path d="M1 59Q42 60.5 80 55L73 61.3Q42 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H84V51L75 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H84V51L75 60H0Z" fill="url(#fibres)" />
+    <g class="outer" transform="translate(84 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g fill="var(--wash)" transform="translate(26.5 68.5) rotate(-1 54 15)">
+    <g class="ink">
+      <use href="#broad" />
+      <use class="pen" href="#broad" data-column="0" />
+    </g>
+  </g>
+  <g fill="var(--wash)" transform="translate(195.22 90.00) rotate(1) scale(0.62665 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen" href="#stroke" data-column="1" />
+    </g>
+  </g>
+  <g fill="var(--wash)" transform="translate(289.22 90.00) rotate(-1.2) scale(0.62665 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen" href="#stroke" data-column="2" />
+    </g>
+  </g>
+  <text class="time command-line" x="81" y="73">After a</text>
+  <text class="time command-line" x="81" y="88.5">Home Assistant</text>
+  <text class="time command-line" x="81" y="104">command</text>
+  <text data-hl="t1" data-base="90" class="time absent" x="195" y="90">No feed</text>
+  <text data-hl="t2" data-base="90" class="time absent" x="289" y="90">No feed</text>
+    </g>
+  </svg>

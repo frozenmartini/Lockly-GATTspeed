@@ -1,22 +1,16 @@
 """Cloud enrolment -- sign in, read this lock's codes and people.
 
-This is the one place the integration calls the vendor's REST server, and it
-runs **only in the config flow, the options flow's Names step, a token
-renewal and the codes refetch** (the Wi-Fi push listener is the only other
-thing that reaches a vendor server, and it only listens). Nothing here is
-on the command path: the three values it fetches never expire, so once an
-entry exists this module is idle, but for a token renewal, until the lock's
-master code is changed on the lock itself, or the owner asks for the account's
-names again. That is why
+The account REST calls run during setup, Account settings, sign-in Repairs,
+Logbook names sync, token renewal and the lock-code refetch. The codes do
+not expire and the lock command path uses local Bluetooth. That is why
 `iot_class` stays `local_polling` (owner's decision, Step W2, 2026-10): the
 Wi-Fi push listener (`cloud_push.py`, public, behind Options -> *Wi-Fi push*)
 only hears the account's own reports and never sends one, and motor commands
 are local Bluetooth, so the integration still polls locally and is not a cloud
 push integration.
 
-The typed password is never kept. What the entry keeps is the account email
-and the password's SHA-256 hex -- the same value the app stores and re-sends
-to renew its 24-hour token -- so a later sign-in needs no form.
+Remember stores the account email and the password's SHA-256 hex in the
+account record. The typed password is discarded after hashing.
 
 ## Where every line of this came from
 
@@ -77,19 +71,16 @@ import base64
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
 from cryptography.hazmat.primitives.ciphers import Cipher, modes
 from cryptography.hazmat.primitives.serialization import (
     load_der_private_key,
     load_der_public_key,
 )
-
-try:  # cryptography >= 43 moved it, and >= 48 removes the old path entirely
-    from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
-except ImportError:  # pragma: no cover -- only on cryptography < 43
-    from cryptography.hazmat.primitives.ciphers.algorithms import TripleDES
 
 from .cloud_keys import CLIENT_PRIVATE_KEY_DER_B64, SERVER_PUBLIC_KEY_DER_B64
 
@@ -822,7 +813,17 @@ def parse_credentials(value: Any, session_key: bytes | None = None
     return tuple(found[k] for k in sorted(found, key=lambda k: (order[k[0]], k[1]))), skipped
 
 
-def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
+@dataclass
+class LockMembership:
+    """UUIDs read from the device list, including records without BLE codes."""
+
+    ids: list[str] = field(default_factory=list, repr=False)
+    complete: bool = True
+
+
+def parse_lock_records(
+    body: Any, session_key: bytes, *, membership: LockMembership | None = None,
+) -> list[CloudLock]:
     """Decrypt `dl` and map each record onto the three values the BLE path needs.
 
     Field names from `BackupLockBean.java`: `mc` master code `:141-142`, `ID`
@@ -852,7 +853,9 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
     """
     records: list[Any] = []
     for key in ("dl", "sludl"):
-        part = body.get(key) or []
+        part = body.get(key)
+        if part is None:
+            continue
         if not isinstance(part, list):
             raise CloudProtocolError(f"device list: {key!r} was not a list")
         records.extend(part)
@@ -885,6 +888,9 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
             fields = json.loads(plaintext)
             if not isinstance(fields, dict):
                 raise CloudProtocolError("record did not decrypt to a JSON object")
+            uuid = str(fields.get("ID") or "").strip()
+            if membership is not None and uuid:
+                membership.ids.append(uuid)
             # `hubid` and `clientId` identify the owner's hardware: only what
             # they mean is kept. Missing keys (older payloads) read as no hub
             # and no Wi-Fi.
@@ -898,9 +904,9 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
                 ble_name=str(fields.get("blename") or "").strip(),
                 model=str(fields.get("mod") or "").strip(),
                 master_code=str(fields.get("mc") or "").strip(),
-                uuid_hex=str(fields.get("ID") or "").strip().lower(),
+                uuid_hex=uuid.lower(),
                 house_code=str(fields.get("hc") or "").strip(),
-                roster_id=str(fields.get("ID") or "").strip(),
+                roster_id=uuid,
                 # Absent on older payloads, where the app's model defaults to
                 # 0 -- the owner.
                 admin_acu_id=_as_int(fields.get("userAcuId"), 0),
@@ -931,6 +937,9 @@ def parse_lock_records(body: Any, session_key: bytes) -> list[CloudLock]:
             _LOGGER.debug("device list: record %d is missing a credential", index)
             continue
         locks.append(lock)
+
+    if membership is not None:
+        membership.complete = len(membership.ids) == len(records)
 
     if records and not locks:
         # WARNING, not DEBUG. This is the exact state that reaches the owner as
@@ -1088,7 +1097,7 @@ async def async_fetch_user_names(
 
 
 async def _async_fetch_locks_and_key(
-    session: Any, token: str, email: str
+    session: Any, token: str, email: str, *, membership: LockMembership | None = None,
 ) -> tuple[list[CloudLock], bytes]:
     """The device list, and the session key later calls encrypt `para` with."""
     _require_keys()
@@ -1103,13 +1112,14 @@ async def _async_fetch_locks_and_key(
         raise CloudProtocolError("device list carried no session key")
     session_key = des3_key_from_session(rsa_decrypt_session_key(wrapped))
 
-    locks = parse_lock_records(body, session_key)
+    locks = parse_lock_records(body, session_key, membership=membership)
     _LOGGER.debug("device list returned %d usable lock record(s)", len(locks))
     return locks, session_key
 
 
 async def async_fetch_account(
-    session: Any, email: str, password_hash: str
+    session: Any, email: str, password_hash: str, *,
+    on_verified: Callable[[str, LockMembership], None] | None = None,
 ) -> list[CloudLock]:
     """Sign in with the password hash and fetch in one step.
 
@@ -1118,15 +1128,29 @@ async def async_fetch_account(
     otherwise ignored: names are a nicety, and the codes are the enrolment.
     """
     token = await async_login_hashed(session, email, password_hash)
-    return await async_fetch_account_with_token(session, token, email)
+    if on_verified is None:
+        return await async_fetch_account_with_token(session, token, email)
+    membership = LockMembership()
+    locks = await async_fetch_account_with_token(session, token, email, membership=membership)
+    on_verified(token, membership)
+    return locks
+
+
+async def async_fetch_account_lock_ids(session: Any, token: str, email: str) -> LockMembership:
+    """Read membership without fetching credential names or changing a lock."""
+    membership = LockMembership()
+    await _async_fetch_locks_and_key(session, token, email, membership=membership)
+    return membership
 
 
 async def async_fetch_account_with_token(
-    session: Any, token: str, email: str
+    session: Any, token: str, email: str, *, membership: LockMembership | None = None,
 ) -> list[CloudLock]:
     """`async_fetch_account` with a token already in hand -- the shared,
     stored one (`token_cache.py`) -- so no login is spent on it."""
-    locks, session_key = await _async_fetch_locks_and_key(session, token, email)
+    locks, session_key = await _async_fetch_locks_and_key(
+        session, token, email, membership=membership,
+    )
     named: list[CloudLock] = []
     for lock in locks:
         try:

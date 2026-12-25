@@ -1,19 +1,22 @@
-"""The Sidecar's and the Paddock's pages of the config flow: their creation, and *Add phone*.
+"""The Sidecar's and the Paddock's pages of the config flow: their creation,
+**Add Sidecar** and *Pair phone with Sidecar*.
 
 Part of the config flow (`config_flow.py`), kept in a file of its own. It holds
 what runs only where the development overlay is available (Step G): the two
-steps that give the house a Paddock and a GATTspeed Sidecar its own card, and
-the sub-entry flow that adds a phone to the Paddock from a Sidecar's row. Each
-refuses with `not_enabled` otherwise, before anything is discovered, paired,
-shown, saved or started.
+steps that give the house a Paddock and the Sidecar card (created with its
+first board), **Add Sidecar**, which puts another board on the card, and the
+sub-entry flow that adds a phone to the Paddock from the Sidecar card. Each
+Sidecar step refuses with `not_enabled` otherwise, before anything is
+discovered, paired, shown, saved or started.
 
 `SidecarSetupMixin` is a base class of `LocklyGattspeedConfigFlow`, not a flow of
 its own: Home Assistant finds a step by its name on the flow it made, and
 `async_step_sidecar` and `async_step_paddock` are found there. It uses only what
 Home Assistant's `ConfigFlow` gives it, and none of the lock flow's own state.
-`config_flow.py` binds `SidecarSetupMixin` (its base), `SidecarPhoneFlow` and
-`SUBENTRY_SIDECAR_PHONE`, which it lists as the Sidecar's sub-entry flow, and
-the two answers `_async_enabled` and `_enabled`, which it reads too.
+`config_flow.py` binds `SidecarSetupMixin` (its base), `SidecarBoardFlow`,
+`SidecarPhoneFlow` and `SUBENTRY_SIDECAR_PHONE`, which it lists as the Sidecar
+card's sub-entry flows, and the two answers `_async_enabled` and `_enabled`,
+which it reads too.
 """
 
 from __future__ import annotations
@@ -60,14 +63,19 @@ from .sidecar_card import (
     ENROLL_GAP_S,
     ENROLL_WINDOW_S,
     SIDECAR_KIND,
+    SIDECAR_TITLE,
+    SIDECAR_UNIQUE_ID,
+    SUBENTRY_BOARD,
+    boards,
+    card_boards,
     is_sidecar_entry,
 )
 
 
 NOT_ENABLED = "not_enabled"
 """The abort reason of every Paddock or Sidecar route in an installation without
-the development overlay (`translations`: `config` and the Sidecar's *Add phone*
-carry it)."""
+the development overlay (`translations`: `config` and the Sidecar's *Pair phone
+with Sidecar* carry it)."""
 
 
 async def _async_enabled(hass: HomeAssistant) -> bool:
@@ -117,11 +125,60 @@ def _beacon_number_fields(major: int | None, minor: int | None) -> dict[Any, Any
 
 
 SUBENTRY_SIDECAR_PHONE = "sidecar_phone"
-"""*Add phone* on a Sidecar's row. It files the phone into the Paddock, so it
-never creates a sub-entry of this type: the flow ends by saying where the
-phone went."""
+"""*Pair phone with Sidecar* (*Add phone* until 2026-12-14) on the Sidecar card. It
+files the phone into the Paddock, so it never creates a sub-entry of this type:
+the flow ends by saying where the phone went."""
+BOARD = "board"
+"""The board field: the board to put on the card (its source), or the board
+to pair a phone through (its sub-entry id)."""
+
+
+def _board_label(board: Sidecar) -> str:
+    """A board in a list, with "(not answering right now)" while offline."""
+    return board.name if board.available else f"{board.name} (not answering right now)"
+
+
+def _boards_form(boards_: dict[str, Sidecar]) -> vol.Schema:
+    """The form that picks a board to put on the card."""
+    return vol.Schema({
+        vol.Required(BOARD): vol.In({source: _board_label(board)
+                                     for source, board in boards_.items()}),
+    })
+
+
+def _boards_not_on_card(hass: HomeAssistant) -> dict[str, Sidecar]:
+    """Boards with the Sidecar firmware that are not on the Sidecar card yet.
+    A board with an old card of its own counts as not on it: adding it moves
+    its entities to the Sidecar card."""
+    taken = {board.data.get(CONF_SIDECAR_SOURCE) for board in boards(hass)}
+    return {s.source: s for s in find_sidecars(hass) if s.source not in taken}
+
+
+class SidecarBoardFlow(ConfigSubentryFlow):
+    """**Add Sidecar** on the Sidecar card: puts another board on the card,
+    as a sub-entry (`SUBENTRY_BOARD`). The board is picked from those with
+    the Sidecar firmware that are not on the card yet; Home Assistant refuses
+    a second board with the same source (`already_configured`). The card
+    reloads with it (`sidecar_card._async_boards_changed`)."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        if (refused := await _async_refusal(self)) is not None:
+            return refused
+        found = _boards_not_on_card(self.hass)
+        if not found:
+            return self.async_abort(reason="no_sidecars")
+        if user_input is not None and user_input.get(BOARD) in found:
+            if (refused := _refusal(self)) is not None:
+                return refused
+            board = found[user_input[BOARD]]
+            return self.async_create_entry(
+                title=board.name, data={CONF_SIDECAR_SOURCE: board.source},
+                unique_id=board.source)
+        return self.async_show_form(step_id="user", data_schema=_boards_form(found))
 WHICH = "which"
-"""The "which phone is this?" field of a Sidecar's *Add phone*."""
+"""The "which phone is this?" field of a Sidecar's *Pair phone with Sidecar*."""
 WHICH_NEW = "new"
 """Its first choice: a new phone."""
 
@@ -149,7 +206,7 @@ def _beacon_taken(others: list[Any], uuid_: bytes, major: int | None,
 
 
 class SidecarPhoneFlow(ConfigSubentryFlow):
-    """*Add phone* on a GATTspeed Sidecar's row, the one way to add a phone
+    """*Pair phone with Sidecar* on a GATTspeed Sidecar's row, the one way to add a phone
     to the Paddock (owner, 2026-11-17, #30). Its first page asks which kind
     of phone: "Merge into the other add phone add flow. Options to choose
     Apple device or android in front page."
@@ -166,6 +223,11 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
     **Android** (owner, 2026-09-28 -- not tested on a phone: this house has
     no Android): by the iBeacon the Home Assistant Companion app's BLE
     Transmitter sends. The board is not asked anything.
+
+    **Which board** (owner, 2026-12-20): the flow is one button on the
+    Sidecar card. With several boards, the Apple path asks first which board
+    the phone pairs through; with one it takes that board. The Android path
+    needs no board.
 
     Either way the phone is filed in the Paddock. Removing a phone is Home
     Assistant's own **Delete** on its row; a phone's key or beacon cannot be
@@ -185,10 +247,35 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
         self._advertised = ""
         self._task: asyncio.Task | None = None
         self._result: dict[str, Any] = {}
+        self._board: str | None = None
+        """The board picked to pair through, by its sub-entry id; None until
+        one is (the Apple path) or for the Android path."""
+
+    def _cards(self) -> dict[str, Any]:
+        """The card's boards' cards (`SidecarCard`), by sub-entry id, in the
+        card's order."""
+        entry = self._get_entry()
+        if not is_sidecar_entry(entry):
+            return {}
+        return {board.subentry_id: card for board in card_boards(entry)
+                if (card := board.runtime_data) is not None}
 
     def _card(self) -> Any:
-        entry = self._get_entry()
-        return getattr(entry, "runtime_data", None) if is_sidecar_entry(entry) else None
+        """The board's card the phone pairs through: the one picked, else the
+        card's only board's; None with several and none picked."""
+        cards = self._cards()
+        if self._board is not None:
+            return cards.get(self._board)
+        return next(iter(cards.values())) if len(cards) == 1 else None
+
+    def _logs(self) -> Any:
+        """Where this flow's records go: the board's logs file; with no
+        board picked among several (an Android phone), the Paddock's; with
+        neither, nowhere."""
+        if (card := self._card()) is not None:
+            return card.logs
+        logs = getattr(getattr(self._paddock(), "runtime_data", None), "logs", None)
+        return logs if logs is not None else (lambda *_args, **_fields: None)
 
     def _paddock(self) -> Any:
         return paddock_entry(self.hass)
@@ -219,8 +306,7 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
         return None if sub is None or tracked(sub) else sub
 
     def _picked_changed(self) -> SubentryFlowResult:
-        if (card := self._card()) is not None:
-            card.logs("sidecar_phone_refused", reason="picked_changed")
+        self._logs()("sidecar_phone_refused", reason="picked_changed")
         return self.async_abort(reason="phone_changed")
 
     async def async_step_user(
@@ -243,6 +329,10 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
         paddock_entry = self._paddock()
         if paddock_entry is None:
             return self.async_abort(reason="no_paddock")
+        if self._board is None and len(cards := self._cards()) > 1:
+            if not any(c.online for c in cards.values()):
+                return self.async_abort(reason="board_offline")
+            return await self.async_step_board()
         card = self._card()
         if card is None or not card.online:
             return self.async_abort(reason="board_offline")
@@ -281,6 +371,24 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
             errors=errors,
             description_placeholders={"minutes": str(ENROLL_WINDOW_S // 60)},
         )
+
+    async def async_step_board(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Which board the Apple device pairs through, when the card has more
+        than one. An offline one is listed as not answering."""
+        if (refused := await _async_refusal(self)) is not None:
+            return refused
+        cards = self._cards()
+        if user_input is not None and user_input.get(BOARD) in cards:
+            self._board = user_input[BOARD]
+            return await self.async_step_apple()
+        return self.async_show_form(
+            step_id="board",
+            data_schema=vol.Schema({vol.Required(BOARD): vol.In({
+                subentry_id: card.name if card.online
+                else f"{card.name} (not answering right now)"
+                for subentry_id, card in cards.items()})}))
 
     async def async_step_android(
         self, user_input: dict[str, Any] | None = None
@@ -326,16 +434,14 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
                     # Saved onto the phone picked: its name, id and rules kept.
                     self.hass.config_entries.async_update_subentry(
                         paddock_entry, sub, data={**sub.data, **beacon})
-                    if (card := self._card()) is not None:
-                        card.logs("sidecar_phone_added", phone=name, joined=True)
+                    self._logs()("sidecar_phone_added", phone=name, joined=True)
                     return self.async_abort(reason="android_phone_added",
                                             description_placeholders={"name": name})
                 data = {**beacon, CONF_PHONE_ID: uuid.uuid4().hex}
                 self.hass.config_entries.async_add_subentry(paddock_entry, ConfigSubentry(
                     data=MappingProxyType(data), subentry_type=SUBENTRY_PHONE,
                     title=name, unique_id=None))
-                if (card := self._card()) is not None:
-                    card.logs("sidecar_phone_added", phone=name)
+                self._logs()("sidecar_phone_added", phone=name)
                 return self.async_abort(reason="android_phone_added",
                                         description_placeholders={"name": name})
         shown = user_input or {}
@@ -376,6 +482,11 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
             self._result = {"state": NOT_ENABLED}
             return
         card = self._card()
+        if card is None:
+            # The board's card went between the pages: the card is reloading
+            # (a board added or deleted) or the board was deleted.
+            self._result = {"state": "board_offline"}
+            return
         loop = asyncio.get_running_loop()
         deadline = loop.time() + ENROLL_WINDOW_S + 15
         while loop.time() < deadline:
@@ -448,9 +559,9 @@ class SidecarPhoneFlow(ConfigSubentryFlow):
 
 class SidecarSetupMixin:
     """The config flow's two creation steps beside a lock's: a Paddock
-    (`async_step_paddock`, on every install) and a Sidecar's card
+    (`async_step_paddock`, on every install) and the Sidecar card
     (`async_step_sidecar`, held back without the development overlay), with
-    the list of boards that have no card yet (`_new_sidecars`). A base class of
+    the list of boards not on the card yet (`_new_sidecars`). A base class of
     `LocklyGattspeedConfigFlow`; the menu of its `user` step offers them, and
     Home Assistant reaches each by its step name. They call only
     `ConfigFlow`'s own `hass`, `_async_current_ids`, `async_set_unique_id`,
@@ -458,40 +569,41 @@ class SidecarSetupMixin:
     `async_show_form`."""
 
     def _new_sidecars(self) -> dict[str, Sidecar]:
-        """Boards with the Sidecar firmware that have no card yet."""
-        taken = self._async_current_ids()
-        return {s.source: s for s in find_sidecars(self.hass) if s.source not in taken}
+        """Boards with the Sidecar firmware that are not on the Sidecar card."""
+        return _boards_not_on_card(self.hass)
+
+    def _sidecar_exists(self) -> bool:
+        """The house has its Sidecar card, disabled or ignored too."""
+        return SIDECAR_UNIQUE_ID in self._async_current_ids()
 
     async def async_step_sidecar(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Give a GATTspeed Sidecar its own card: one entry per board."""
+        """Create the house's one Sidecar card with its first board (owner,
+        2026-12-20). Refused while the card exists: the next board is
+        added with **Add Sidecar** on it."""
         if (refused := await _async_refusal(self)) is not None:
             return refused
-        boards = self._new_sidecars()
-        if not boards:
+        if self._sidecar_exists():
+            return self.async_abort(reason="sidecar_exists")
+        found = self._new_sidecars()
+        if not found:
             return self.async_abort(reason="no_sidecars")
-        if user_input is not None and user_input.get("board") in boards:
-            board = boards[user_input["board"]]
-            await self.async_set_unique_id(board.source)
+        if user_input is not None and user_input.get(BOARD) in found:
+            board = found[user_input[BOARD]]
+            await self.async_set_unique_id(SIDECAR_UNIQUE_ID)
             self._abort_if_unique_id_configured()
             return self.async_create_entry(
-                title=board.name,
-                data={CONF_KIND: SIDECAR_KIND, CONF_SIDECAR_SOURCE: board.source})
-        return self.async_show_form(
-            step_id="sidecar",
-            data_schema=vol.Schema({
-                vol.Required("board"): vol.In({
-                    source: board.name if board.available
-                    else f"{board.name} (not answering right now)"
-                    for source, board in boards.items()}),
-            }),
-        )
+                title=SIDECAR_TITLE, data={CONF_KIND: SIDECAR_KIND},
+                subentries=[{"subentry_type": SUBENTRY_BOARD, "title": board.name,
+                             "data": {CONF_SIDECAR_SOURCE: board.source},
+                             "unique_id": board.source}])
+        return self.async_show_form(step_id="sidecar", data_schema=_boards_form(found))
 
     async def async_step_paddock(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Set up the house's Lockly GATTspeed Paddock, on every install.
+        """Set up the house's Paddock, on every install.
 
         One per house, refused while one exists, disabled or ignored too:
         phones are added to it afterwards, as sub-entries, with **Add phone**

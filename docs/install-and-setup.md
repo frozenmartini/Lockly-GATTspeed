@@ -25,9 +25,9 @@ Stand near the lock if you can, and close the Lockly app on any nearby phones. T
 
    A weak signal never stops setup, but a weak Bluetooth signal can drop the connection while the bolt is moving. If the connection fails later, placing an ESPHome Bluetooth proxy near the lock is the usual fix.
 
-2. **Sign in to Lockly.** Enter the email address and password you use in the Lockly app so GATTspeed can read the lock's codes and its names (the people on a newer-command lock, the credential labels on an older-command lock).
+2. **Sign in to Lockly.** Enter the email address and password you use in the Lockly app so GATTspeed can read the lock's codes and its names (the people on a newer-command lock, the credential labels on an older-command lock). You can sign in as the **Admin** or a **Sub Admin** whose account has the lock’s master code.
 
-   GATTspeed never saves your password or writes it to a log. Home Assistant keeps your email address and a one-way hash of your password, the same form the Lockly app keeps, so GATTspeed can sign in again later without asking you. That hash is enough to sign in to your Lockly account, so keep your Home Assistant backups private. The diagnostics download leaves out the hash.
+   **Remember my Lockly sign-in** starts unchecked for a new account. Select it to save your email and a reusable password hash for every lock on the account. Your typed password is discarded. The saved hash can sign in to your account, so keep your Home Assistant backups private. Diagnostics omit it. With Remember off, Cloud Notifications keeps using the current session, even after it expires, until Lockly refuses it or no enabled lock on the account has Cloud Notifications on. Change the account’s preference under [Account settings](settings.md#account-settings).
 
    The lock's codes never expire. Once GATTspeed has them, it can control the lock directly over Bluetooth without using your account.
 
@@ -37,7 +37,9 @@ Stand near the lock if you can, and close the Lockly app on any nearby phones. T
 
    If you have **more than one lock** to choose from, select the one you're setting up. The lock whose Bluetooth name looks like the closest match appears first. If there's only one lock to choose from, GATTspeed skips this page.
 
-   Both pages warn you if two locks on your account share a name in the Lockly app. Lockly notifications identify a lock only by name, so Home Assistant can't show who locked or unlocked either of those locks. Everything else works. Give each lock its own name in the Lockly app, then open [the lock's settings](settings.md#sync-names-from-the-lockly-app) and select **Sync names from the Lockly app**.
+   Both pages warn you if two locks on your account share a name. GATTspeed can’t tell which lock a notification refers to, but it can still update the lock state and check the lock’s own activity log to find out who used it.
+
+   Give each lock a different name in the Lockly app. In Home Assistant, open the [**Logbook** gear](settings.md#logbook) beneath a running lock on that account, turn on **Import names from Lockly** and press **Submit**.
 
 4. **Let GATTspeed test the connection.** It connects to the lock once, tries the codes, reads the lock's status and identifies the model. It saves the entry only if every part of the test succeeds. If the test fails, it saves nothing.
 
@@ -45,7 +47,12 @@ Stand near the lock if you can, and close the Lockly app on any nearby phones. T
 
 5. **Setup is done.** You'll see the lock in Home Assistant under its name from the Lockly app. If it has no app name, you'll see its Bluetooth name or its model name. See [which entities GATTspeed creates for the lock](using-the-lock.md#entities).
 
-To add another lock later, select **Add integration** again. Once a lock exists, it shows a menu: **A Lockly lock**, or the **Lockly GATTspeed Paddock**, the list of your home's phones for [phone notifications](settings.md#phone-notifications-the-paddock), until you have added it. See [how several locks work together](automations.md#several-locks).
+To add another lock later, start on the Lockly GATTspeed integration page.
+
+1. Select **Add device** at the top of the page.
+2. If you see the **Add to Lockly GATTspeed** menu, choose **A Lockly lock**. The other choice is **Paddock: your home's phones, for notifications**. If you've already added the [Paddock](settings.md#phone-notifications-the-paddock), GATTspeed takes you straight to the lock setup steps.
+
+See [how several locks work together](automations.md#several-locks).
 
 ## If setup stops
 
@@ -71,23 +78,28 @@ If the firmware on a listed model changes later, or if GATTspeed can't reach the
 These are some of the details Home Assistant keeps for each lock.
 
 - Home Assistant keeps the lock's Bluetooth address and its codes (the master code, lock identifier and house code).
-- It keeps your Lockly account email address and password hash. It never stores the password you typed.
+- If you select [**Remember my Lockly sign-in**](settings.md#account-settings), GATTspeed saves your email address and a reusable password hash for the account. It discards the password you typed. Treat the hash like a password because Lockly accepts it for sign-in. With **Remember my Lockly sign-in** off, GATTspeed can still keep your email address and session token for cloud updates. It doesn’t keep a reusable password hash.
 - It keeps the model name from your account, whether the lock has Wi-Fi set up, whether a hub is paired, whether two locks share a name and which Lockly home the lock belongs to.
-- It keeps the lock's name from the Lockly app and the names GATTspeed shows for who used the lock. On a newer-command lock, these are the names of the people on the lock. On an older-command lock, they are the labels of its PINs, fingerprints, eBadges and RFID cards, read one by one from the Lockly app. A label you never renamed stays as the app made it, so the Logbook shows, for example, Fingerprint 1 as the one who unlocked the door. Rename it in the Lockly app, then use [Sync names from the Lockly app](settings.md#sync-names-from-the-lockly-app). It also keeps track of where GATTspeed last read the lock's activity log.
+- It keeps the lock's app name and the names GATTspeed reads from Lockly. On a newer-command lock, these are the names of the people on the lock. On an older-command lock, they are the labels of its PINs, fingerprints, eBadges and RFID cards. If a credential still has its default label, you might see Fingerprint 1 in a Logbook entry. You can type your own name in [**Logbook**](settings.md#logbook). GATTspeed saves it separately from Lockly's name. It also keeps track of where it last read the lock's activity log.
 
-Home Assistant also stores one Lockly sign-in token per account. [Security and privacy](security-and-privacy.md) explains more about what GATTspeed stores and what it sends.
+Locks on the same account share a Lockly session token. [Security and privacy](security-and-privacy.md) explains more about what GATTspeed stores and what it sends.
 
 ## Removing a lock
 
-Open **Settings → Devices & services → Lockly GATTspeed**, open the menu for the lock's entry and select **Delete**. If you disable the entry instead, Home Assistant keeps everything listed below, including your stored sign-in.
+1. Open **Settings → Devices & services → Lockly GATTspeed**.
+2. Open the three-dot menu on the lock's card and select **Delete**.
+
+[Deleting **Lock** or **Logbook**](settings.md#deleting-a-lock-or-logbook-subentry), the two subentries under the lock's card, doesn't remove the lock.
+
+If you disable the entry instead, Home Assistant keeps everything listed below, including your stored sign-in.
 
 ### What removal deletes
 
 - GATTspeed removes the lock's entry, including its codes and settings.
-- It deletes the names of the people on the lock, the credential labels and the saved position in the lock's activity log.
+- It deletes the names read from Lockly, the names you typed, the former names, the list of slots seen in records and the saved position in the lock's activity log.
 - It deletes the record of which Bluetooth radio connected fastest.
-- It removes the lock's [Cloud Notifications](how-it-works.md#cloud-notifications) subscription. GATTspeed uses the stored token to ask Lockly to remove the lock's channel (the sign-off) and never signs in again for this request. If there are no locks left on that device, GATTspeed also deletes the device's registration at Lockly and its own stored copy of the Google registration. Even if the sign-off fails, removal continues.
-- When you remove the last lock on your Lockly account, GATTspeed deletes the account's saved sign-in token.
+- It clears the lock's [Cloud Notifications](how-it-works.md#cloud-notifications) channel in Home Assistant. When a session token is available, GATTspeed uses it to ask Lockly to remove the channel and unregister the device if that was its last channel. Home Assistant deletes the stored Google registration with the last channel even if remote sign-off fails.
+- When you remove the last lock on a Lockly account, GATTspeed deletes the account’s saved sign-in and session.
 - If this was the only lock keeping the "Lockly account sign-in stopped working" notice open, GATTspeed clears the notice.
 
 ### What removal leaves
@@ -102,4 +114,4 @@ If the lock had a system error or password error notice in the Home Assistant be
 
 ### Adding it again
 
-Follow the [setup steps](#add-the-lock) to add the lock as new. Sign in and choose the home and lock if asked. Select **Sync names from the Lockly app** in [the lock's settings](settings.md#sync-names-from-the-lockly-app) to restore the names. Your previous Report Log files are still in the same folder.
+Follow the [setup steps](#add-the-lock) to add the lock as new. Sign in and choose the home and lock if asked. GATTspeed reads Lockly's names during setup. To import them again, open the [**Logbook** gear](settings.md#logbook) beneath the lock, turn on **Import names from Lockly** and press **Submit**. You'll need to type any names you gave the deleted entry again. Your previous Report Log files are still in the same folder.

@@ -350,6 +350,13 @@ class ReportSink:
                 for name in (first, last, f"{first} {last}".strip()):
                     if name:
                         vocab[name] = mask_name(name)
+        # The names typed on the lock's Logbook page, and every name a slot
+        # showed before (rework #108).
+        edits = getattr(self.link, "name_edits", None) if self.link else None
+        all_names = getattr(edits, "all_names", None)
+        for name in (all_names() if callable(all_names) else ()):
+            if name:
+                vocab[name] = mask_name(name)
         caps = getattr(self.link, "caps", None) if self.link else None
         if isinstance(getattr(caps, "model", None), str):
             exempt.add(caps.model)

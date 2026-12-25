@@ -11,7 +11,7 @@ numbers chosen for looking tidy.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Any, Final
 
 DOMAIN: Final = "lockly_gattspeed"
 
@@ -45,7 +45,7 @@ CONF_WIFI_SET_UP: Final = "wifi_set_up"
 the IoT client id it comes from is never stored.
 
 These three are written at setup and refreshed by every later sign-in (reauth,
-Options -> Sync names). Nothing on the command path reads them. `wifi_set_up`
+a names sync on the Logbook page). Nothing on the command path reads them. `wifi_set_up`
 alone decides, each only when it is True, whether the Options offer *Cloud
 Notifications*, whether the account's push listener starts and whether the
 notification switches (`0xA3`) are checked."""
@@ -143,9 +143,12 @@ poll, the hardware auto-lock watch) neither start nor reset it. A constant,
 not an option (K DECISIONS, call 4).
 """
 
-IDLE_WINDOW_OLDER_S: Final = 30.0
-"""The idle window on an older-command (`0x22`) lock (owner, 2026-12-12,
-"22 command type will get 30s")."""
+IDLE_WINDOW_OLDER_S: Final = 0.0
+"""The idle window on an older-command (`0x22`) lock: 0 s, the link let go the
+moment our work finishes (owner, 2026-12-18, rework #118: "the idle windows
+should be 'after finish home assistant commands'"; "The faster we let go, the
+better."). The lock sends no broadcast while the link is up, and nothing comes
+over the link unasked. It was 30 s (owner, 2026-12-12)."""
 
 KEEPALIVE_SUMMARY_EVERY: Final = 60
 """Say something once every 60 keepalives -- five minutes, not five seconds.
@@ -232,10 +235,46 @@ CONF_PUSH: Final = "push"
 """Options: hear the lock's own Wi-Fi reports through the Lockly account
 (`cloud_push.py`, public since Step W2). The lock tells the vendor's cloud when
 it locks or unlocks and the listener only listens: it never sends a command and
-never asks for anything. Needs a stored Lockly sign-in and the entry's
+never asks for anything. Needs a Lockly sign-in (stored, or with Remember off
+the session kept for the push past its expiry, rework #113) and the entry's
 `wifi_set_up` True; without both the option does nothing. Applied live, with no
-reload (`_LiveOptions`)."""
-DEFAULT_PUSH: Final = True
+reload (`_LiveOptions`). **Off by default** (owner, 2026-12-14: "Our integration
+is local Bluetooth with cloud opt in"): the user turns it on."""
+DEFAULT_PUSH: Final = False
+
+CONF_LOGBOOK: Final = "logbook"
+"""Options: keep this lock's history in Home Assistant's Logbook (rework #108).
+Off, no Logbook entry is written and the Logbook sensor is unavailable; the
+automation event and the phone notifications go on, and the names stay in use
+(`logbook_eligibility.logbook_why`). Applied live, with no reload
+(`_LiveOptions`)."""
+DEFAULT_LOGBOOK: Final = True
+SUBENTRY_LOGBOOK: Final = "logbook"
+"""The legacy Logbook settings subentry type (rework #108). Only the lock's
+setup reads it now: it removes one it finds, after moving the registry rows
+onto the two `lock_component` subentries (`__init__.py`)."""
+
+SUBENTRY_LOCK_COMPONENT: Final = "lock_component"
+"""Each lock's two subentries, *Lock* and *Logbook*, with a gear each; the
+type's header button is *Account settings* (`config_flow.LockComponentFlow`).
+Which one a subentry is, is its unique ID, never its title (the user may
+rename it)."""
+LOCK_SETTINGS: Final = "lock_settings"
+"""The unique ID of the Lock subentry: the lock's device and its entities,
+and the gear with the lock's settings."""
+LOGBOOK_SETTINGS: Final = "logbook_settings"
+"""The unique ID of the Logbook subentry: the Logbook device and its sensor,
+and the gear with the Logbook page."""
+
+
+def component_subentry_id(entry: Any, unique_id: str) -> str | None:
+    """The subentry ID of the lock's `lock_component` subentry with this
+    unique ID, or None when the entry has none (the user deleted it, or the
+    entry has not been set up since)."""
+    for sub in getattr(entry, "subentries", {}).values():
+        if sub.subentry_type == SUBENTRY_LOCK_COMPONENT and sub.unique_id == unique_id:
+            return sub.subentry_id
+    return None
 
 CONF_AUTOLOCK_DELAY: Final = "autolock_delay"
 """Options: lock the door ourselves this many seconds after it closes.
@@ -334,6 +373,16 @@ HEARTBEAT_STALL_S: Final = 0.25
 writes one `heartbeat_stall`: Home Assistant's event loop was stopped for about
 that long (B1 review finding 9, owner 2026-10-29). Half the lock's 0.55 s beat,
 the tick's own spacing, so an ordinary busy loop writes none."""
+
+CONF_APPLE_HOME_SHOWN: Final = "apple_home_shown"
+"""Options, development builds only: what the Lock gear *shows* about Apple Home (owner, 2026-12-17: "Make apple home
+not functional for now. Add a dev drop down override to choose apple home"; "Only display"). The Apple Home page's
+picture, the menu row's status and the pages' timetables follow it; nothing the integration does reads it, and without
+the development overlay it is ignored."""
+
+APPLE_HOME_DETECTED: Final = "detected"
+
+APPLE_HOME_SHOWN_CHOICES: Final = (APPLE_HOME_DETECTED, "not_paired", "home_assistant", "apple")
 
 AUTOLOCK_OFF: Final = "off"
 
@@ -466,20 +515,21 @@ def logbook_unique_id(address: str) -> str:
 
 
 def last_used_by_unique_id(address: str) -> str:
-    """The "Last used by" sensor's unique id. Dispatch looks the entity up by
-    it to name it in each record it hands to the automation types
+    """The "Last operator" sensor's unique id (it was "Last used by" until
+    0.7.0; the id keeps that). Dispatch looks the entity up by it to name it
+    in each record it hands to the automation editor's trigger
     (`automation_feed.py`), so the two must never drift apart."""
     return f"{address}_last_used_by"
 
 
 AUTOMATION_STATE_SIGNAL: Final = f"{DOMAIN}_automation_state"
-"""The first of the two signals a lock or unlock, or a phone's move, is sent
-on (`automation_feed.py`): the "Last used by" sensor and the lock's event
-entity write their state on it."""
+"""The first of the two signals a lock or unlock, or a phone's press, is sent
+on (`automation_feed.py`): the "Last operator" sensor writes its state on
+it."""
 
 AUTOMATION_SIGNAL: Final = f"{DOMAIN}_automation"
 """The second signal, sent straight after the first in the same callback: the
-triggers of the automation editor run on it. A condition beside one of them
+trigger of the automation editor runs on it. A condition beside one of them
 therefore always reads the use that started it."""
 
 

@@ -1,0 +1,159 @@
+<!-- Roboto © 2011 Google Inc., Apache License 2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="125" viewBox="0 0 350 125" role="img" aria-labelledby="title facts">
+  <title id="title">When updates arrive</title>
+  <desc id="facts">Lock state — 7 s. Dispatch — 14 s. Logbook — 14 s.</desc>
+  <style>
+    @font-face{font-family:gs;font-weight:700;src:url('data:font/woff2;base64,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')}
+    :root {
+      color-scheme:light dark;
+      --ink:#202020; --sub:#505050; --paper:#fff; --edge:#c2c2c2;
+      --low:#f3f3f3; --back:#dcdcdc; --shadow:#222; --wash:#ffe7ad; --marker:#f9b821;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --ink:#f5f5f5; --sub:#c4c4c4; --paper:#2d2d2d; --edge:#626262;
+        --low:#363636; --back:#525252; --shadow:#000; --wash:#1b403c; --marker:#43c6b5;
+      }
+    }
+    text { font-family:gs,Roboto,sans-serif; fill:var(--ink); }
+    .section, .tag {
+      fill:var(--sub); font-size:11px; font-weight:600;
+      text-transform:uppercase; letter-spacing:.4px;
+    }
+    /* Centre the pair using the local font's natural advance, including the icon. */
+    @supports (transform-box:fill-box) {
+      .label { transform-box:fill-box; transform:translateX(-50%); }
+    }
+    .name { font-size:14px; letter-spacing:-.26px; font-weight:700; }
+    .symbol { stroke:var(--ink); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    .time { text-anchor:middle; font-variant-numeric:tabular-nums; }
+    .note { font-size:12px; font-weight:450; letter-spacing:-.1px; }
+    .answer { font-size:16px; font-weight:680; letter-spacing:-.38px; }
+    .short { font-size:20px; font-weight:680; letter-spacing:-.64px; }
+    .absent { font-size:16px; font-weight:600; letter-spacing:-.46px; fill:var(--sub); }
+    .pen { fill:var(--marker); opacity:.38; animation:mark 15s cubic-bezier(.38,.06,.24,1) infinite both; }
+    .later { animation-delay:.65s; }
+    @keyframes mark {
+      0%, 2% { transform:scaleX(0); opacity:.55; }
+      7.6%, 16% { transform:scaleX(1); opacity:.55; }
+      26.8%, 100% { transform:scaleX(1); opacity:0; }
+    }
+    @media (prefers-reduced-motion:reduce) { .pen { animation:none; } }
+  /* The diagonal x + y = -9 stays fixed while the free end of the fold moves.
+   Round 8 D's smaller inward tuck keeps the long "command" line clear. */
+@media (prefers-reduced-motion:no-preference) {
+  .corner {
+    transform-origin:-4.5px -4.5px;
+    animation:curl 5.6s ease-in-out infinite;
+  }
+  .middle .corner { animation-delay:-2.8s }
+  .command .corner { animation-name:tuck }
+}
+@keyframes curl {
+  0%,12%,90%,100% { transform:matrix(1,0,0,1,0,0) }
+  53% { transform:matrix(1.36,.36,.36,1.36,0,0) }
+}
+@keyframes tuck {
+  0%,12%,90%,100% { transform:matrix(1,0,0,1,0,0) }
+  53% { transform:matrix(.76,-.24,-.24,.76,0,0) }
+}
+.far { display:none }
+@media (prefers-color-scheme:dark) { .far { display:inline; fill:#000; opacity:.7 } }
+</style>
+  <defs>
+    <linearGradient id="stock" x2=".12" y2="1">
+      <stop stop-color="var(--paper)" /><stop offset=".58" stop-color="var(--paper)" />
+      <stop offset="1" stop-color="var(--low)" />
+    </linearGradient>
+    <linearGradient id="turned" x1=".1" y1=".05" x2=".82" y2=".95">
+      <stop stop-color="var(--back)" /><stop offset=".62" stop-color="var(--paper)" />
+      <stop offset="1" stop-color="var(--edge)" />
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-200%" width="120%" height="500%">
+      <feGaussianBlur stdDeviation="1.1" />
+    </filter>
+    <pattern id="fibres" width="37" height="23" patternUnits="userSpaceOnUse">
+      <path d="m3 7 3-.3m11 8 1-.15m-8 5 1.5-.1m8-16 2.5.1m8 6 3-.15m-7 9 1.6.1" stroke="var(--ink)" stroke-opacity=".042" stroke-width=".65" stroke-linecap="round" />
+    </pattern>
+    
+    <g id="stroke">
+      <path d="M0 2.3 9 1.1Q43 .1 74 .5L96 0 93.4 3.2 95 3.3 92.2 7.4 93.5 8                89 10Q49 9.5 21 11L1 12.4 3.2 9 .5 9.2 2.5 6Z" />
+      <path d="M2 1Q27-.8 72-.4L22 1.2ZM11 12.6Q47 9.6 94 10.4L68 11.2ZM90 1 98 0 94 5Z" opacity=".68" />
+    </g>
+    
+    <g id="fold">
+      <path d="M-10.6-.4Q-10.8-9.2-9.9-10L-.4-9-9 0Z" fill="var(--shadow)" opacity=".13" />
+      <path d="M-9 0Q-8.3-3.6-9-9Q-4.5-8.3 0-9Z" fill="url(#turned)" stroke="var(--edge)" stroke-width=".8" stroke-linejoin="round" />
+    </g>
+  </defs>
+  <text class="section" x="21" y="19">When updates arrive</text>
+  <text class="tag" x="338" y="19" text-anchor="end">Local only</text>
+  <g transform="translate(67 44)">
+    <g class="label" transform="translate(-45.96 0)">
+      <g class="symbol" transform="translate(-3.588 -13.616) scale(0.92)">
+        <path d="M6.4 8.5V6.4a3.6 3.6 0 1 1 7.2 0v2.1" fill="none" />
+        <path d="M3.9 8.5h12.2v6.7l-2.7 2.7H3.9Z" fill="var(--paper)" />
+        <path d="M13.4 17.9v-2.7h2.7M9.6 11.8v2.3" fill="none" />
+      </g>
+      <text class="name" x="17.414" y="0">Lock state</text>
+    </g>
+  </g>
+  <g transform="translate(175 44)">
+    <g class="label" transform="translate(-42.09 0)">
+      <g class="symbol" transform="translate(-1.288 -13.616) scale(0.92)">
+        <path d="m1.4 8.5 17.1-6-4.1 15-4.8-4.9-2.3 3 .2-5.1Z" fill="var(--paper)" />
+        <path d="m7.5 10.5 11-8-8.9 10.1" fill="var(--back)" />
+      </g>
+      <text class="name" x="20.672" y="0">Dispatch</text>
+    </g>
+  </g>
+  <g transform="translate(283 44)">
+    <g class="label" transform="translate(-41.24 0)">
+      <g class="symbol" transform="translate(-1.932 -13.616) scale(0.92)">
+        <path d="M10 5.4 2.1 3.8v11.5l7.9 1.6 7.9-2.2V3.2Z" fill="var(--paper)" />
+        <path d="M10 5.4v11.5l7.9-2.2V3.2Z" fill="var(--back)" />
+        <path d="m15.4 4 .05 3 2.45-.8" fill="none" />
+      </g>
+      <text class="name" x="19.976" y="0">Logbook</text>
+    </g>
+  </g>
+  <g class="paper" transform="translate(18 54)">
+    <g class="far"><filter id="lift-0" filterUnits="userSpaceOnUse" x="-15" y="0" width="125" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H90L94 60.5Q47.5 63.5 1 61.5Z" filter="url(#lift-0)" /></g><path d="M1 59Q49 60.5 94 55L87 61.3Q49 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#fibres)" />
+    <g class="outer" transform="translate(98 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g class="paper" transform="translate(126 54)">
+    <g class="far"><filter id="lift-1" filterUnits="userSpaceOnUse" x="-15" y="0" width="125" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H90L94 60.5Q47.5 63.5 1 61.5Z" filter="url(#lift-1)" /></g><path d="M1 59Q49 60.5 94 55L87 61.3Q49 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#fibres)" />
+    <g class="middle" transform="translate(98 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g class="paper" transform="translate(234 54)">
+    <g class="far"><filter id="lift-2" filterUnits="userSpaceOnUse" x="-15" y="0" width="125" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H90L94 60.5Q47.5 63.5 1 61.5Z" filter="url(#lift-2)" /></g><path d="M1 59Q49 60.5 94 55L87 61.3Q49 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#fibres)" />
+    <g class="outer" transform="translate(98 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g fill="var(--wash)" transform="translate(67 91) rotate(-1) scale(0.33852 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen" href="#stroke" data-column="0" />
+    </g>
+  </g>
+  <g fill="var(--wash)" transform="translate(175 91) rotate(1) scale(0.44908 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen later" href="#stroke" data-column="1" />
+    </g>
+  </g>
+  <g fill="var(--wash)" transform="translate(283 91) rotate(-1.4) scale(0.44908 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen later" href="#stroke" data-column="2" />
+    </g>
+  </g>
+  <text class="time short" x="67" y="91">7 s</text>
+  <text class="time short" x="175" y="91">14 s</text>
+  <text class="time short" x="283" y="91">14 s</text>
+  </svg>

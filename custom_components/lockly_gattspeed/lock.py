@@ -32,7 +32,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, LOCK_SETTINGS, component_subentry_id
 from .activity import ActivityRecord, is_visible, last_visible, record_wording
 from .command_log import async_describe
 from .entity import LocklyEntity
@@ -56,7 +56,8 @@ async def async_setup_entry(
     entry: LocklyGattspeedConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([LocklyLock(entry.runtime_data.link)])
+    async_add_entities([LocklyLock(entry.runtime_data.link)],
+                       config_subentry_id=component_subentry_id(entry, LOCK_SETTINGS))
 
 
 class LocklyLock(LocklyEntity, LockEntity):

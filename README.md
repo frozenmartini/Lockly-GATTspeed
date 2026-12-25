@@ -1,26 +1,18 @@
-<p align="center">
-<img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/project/banner-mark.png" width="150" alt="Lockly GATTspeed">
-</p>
-
-<h1 align="center">Lockly GATTspeed</h1>
-
-<p align="center">
-  <a href="https://analytics.home-assistant.io/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json&amp;query=%24.lockly_gattspeed.total&amp;label=installs&amp;logo=home-assistant&amp;color=41BDF5" alt="Installs"></a>
+<center><div align="center">
+<p><img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/project/banner-mark.png" width="150" alt="Lockly GATTspeed"></p>
+<h1>Lockly GATTspeed</h1>
+<p>
+  <a href="https://github.com/frozenmartini/Lockly-GATTspeed/releases/latest"><img src="https://img.shields.io/github/downloads/frozenmartini/Lockly-GATTspeed/latest/total?label=install&color=41BDF5" alt="Downloads of the latest release"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.11%2B-41BDF5" alt="Home Assistant 2026.11 or later">
   <img src="https://img.shields.io/badge/source%20code-MIT-green" alt="Source code: MIT">
 </p>
+</div></center>
 
-Lockly GATTspeed is a Home Assistant integration that lets you lock and unlock your Lockly lock **directly over Bluetooth**, even when your internet is down. GATTspeed uses Lockly's servers only to sign in, get your lock's codes and people's names, and receive optional Cloud Notifications. On older-command locks, the names are the labels for PINs, fingerprints, eBadges and cards in the Lockly app.
+Bring your Lockly smart lock into Home Assistant. Lock and unlock your door **directly over Bluetooth**, even when your internet is down.
 
-Keep your Lockly app for firmware updates and Lockly's own features. If you have a hub, keep it too so you can still use the app away from home.
+## Supported locks
 
-<!-- PICTURE: A diagram showing the Bluetooth connection from Home Assistant to the lock, alongside the Lockly app's connection through its hub. -->
-
-## Will it work with my lock?
-
-GATTspeed works with these Lockly locks and hubs. Find your model code and firmware in [Supported models](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md).
-
-<div align="center">
+<center><div align="center">
   <a href="https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md">
   <picture>
     <source media="(min-width:626px) and (prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup-wide-dark.svg">
@@ -29,45 +21,86 @@ GATTspeed works with these Lockly locks and hubs. Find your model code and firmw
     <img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/lock-lineup-light.svg" alt="Lockly locks and hubs that work with GATTspeed. Verified: Visage Zeno Series, PIN Genie Pro Zeno Series, Secure Plus Deadbolt, Secure Plus Latch and Secure Link WiFi Hub. Supported: Secure Pro Zeno Series, Secure Pro Deadbolt (2025), Secure Pro Latch (2025), Vision Zeno Series, Vision Elite, Model 7S, Model 6S, Flex Touch, Access Touch and Secure Link with Matter Support.">
   </picture>
   </a>
-</div>
+</div></center>
 
-## What you get in Home Assistant
+[View all supported models and firmware requirements](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md)
 
-Use the lock entity to lock or unlock the door and see the bolt's state. The other entities show the battery level, whether GATTspeed is connected and which Bluetooth radio carried the last command. The **Report Log** switch records a file you can send with a problem report.
+## Features
 
-A feed tells Home Assistant about a change it didn’t make. On older-command locks, updates come from the lock’s Bluetooth broadcast. On newer-command locks, a door sensor or an Apple Home broadcast can prompt GATTspeed to read the lock. If your lock has its own Wi-Fi, you can also turn on **Receive cloud updates** under **Cloud feed** to receive notifications from the **Lockly Cloud Notification Server**.
+### Lock
 
-With a feed, you can use **Lockly Dispatch Automation** to run an automation when someone locks or unlocks. Choose the lock and, if you like, a name or a method such as **PIN pad**.
+Control multiple locks from one dashboard and check their battery levels.
 
-The Logbook records lock activity, like the **Log** tab in the Lockly app. You can import names from Lockly or choose your own in Home Assistant. Automations using Dispatch keep working with the Logbook off.
+With a door contact sensor, you can set **Home Assistant auto-lock** to lock the door shortly after it closes.
 
-In the lock's settings, you can choose a door contact, a separate sensor on your door, and set how long the Home Assistant auto-lock waits after the door shuts.
+<center><div align="center">
+  <picture>
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01-dashboard-github-dark.svg 1e0x">
+    <source media="(prefers-color-scheme:light)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01-dashboard-github-light.svg 1e0x">
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01-dashboard-marketplace-dark.svg">
+    <img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/01-dashboard-marketplace-light.svg" alt="A lock in Home Assistant, with its unlock button, battery level and last operator">
+  </picture>
+</div></center>
 
-## Install and set up
+### Dispatch
 
-1. Open the **Marketplace** in Home Assistant and search for **Lockly GATTspeed** under **Browse**. Open the listing, select **Install** and restart Home Assistant. To install by hand, copy `custom_components/lockly_gattspeed/` into the `custom_components/` folder in your Home Assistant configuration folder, then restart Home Assistant.
-2. Close the Lockly app on nearby phones. In **Settings → Devices & services**, select **Add** for the discovered lock, or select **Add integration → Lockly GATTspeed** and choose your lock.
-3. Sign in with the Lockly account that owns the lock. Choose your home and lock if asked. GATTspeed connects over Bluetooth, tests the codes, reads the lock's status and checks its model before adding it. The setup guide walks you through each screen.
+#### Automations
 
-## Before you rely on it
+Turn on the hallway lights when Alex unlocks the front door with a PIN. **Lockly Dispatch Automation** lets you choose which door, person or method triggers your automation.
 
-You need Home Assistant 2026.11 or later, with the **Bluetooth** integration working and a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the lock. The lock accepts one Bluetooth connection at a time. GATTspeed connects when it needs the lock and lets go again so the Lockly app can use it.
+<center><div align="center">
+  <picture>
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/02-automation-dark.svg">
+    <img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/02-automation-light.svg" alt="Animation of an automation in Home Assistant: when Alex unlocks the Front Door by PIN pad, turn on the hallway lights">
+  </picture>
+</div></center>
 
-Anyone who can use your Home Assistant can unlock your door. The security guide explains what Home Assistant keeps. If you use a Secure Link WiFi Hub or Secure Link with Matter Support or have a lock paired to an Apple Home hub, see *Troubleshooting and limits* in the user guide.
+#### Phone notifications
 
-## User guide
+Get alerts like “Alex unlocked by PIN pad” in the Home Assistant app. Choose which alerts each phone gets and whether they arrive only while you’re away. No automation is required.
 
-- [Start here](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/user-guide.md) to check what you need.
-- [Supported models](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/supported-models.md) lists each model's status, model codes and firmware limits.
-- [Install and set up](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/install-and-setup.md) explains how to add or remove a lock.
-- [How it works](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/how-it-works.md) explains how GATTspeed connects and hears about changes at the door.
-- [Using the lock](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/using-the-lock.md) explains the lock's states, entities and messages.
-- [The lock's settings](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/settings.md) covers the door contact, timers, Apple Home and notifications.
-- [Automations and several locks](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/automations.md) shows how to set up **Lockly Dispatch Automation**, check who last used a lock and choose one lock among several.
-- [Security and privacy](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/security-and-privacy.md) explains how GATTspeed protects commands and what it sends to Lockly.
-- [Troubleshooting and limits](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/troubleshooting-and-limits.md) explains notices, how to report a problem and the limits.
+<center><div align="center">
+  <picture>
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/03-notification-dark.svg">
+    <img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/03-notification-light.svg" alt="Animation of a phone's notification settings in Home Assistant, then the notification: Front Door, Alex unlocked by PIN pad">
+  </picture>
+</div></center>
 
-## How it was made
+### Logbook
+
+View the history of several locks on one **Activity** card. See when and how each door was unlocked. Import names from Lockly or add your own.
+
+<center><div align="center">
+  <picture>
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-activity-github-dark.svg 1e0x">
+    <source media="(prefers-color-scheme:light)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-activity-github-light.svg 1e0x">
+    <source media="(prefers-color-scheme:dark)" srcset="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-activity-marketplace-dark.svg">
+    <img src="https://raw.githubusercontent.com/frozenmartini/Lockly-GATTspeed/main/protected-assets/drawings/04-activity-marketplace-light.svg" alt="Activity card in Home Assistant: Alex unlocked by PIN pad, then Auto locked by Home Assistant, each with its time">
+  </picture>
+</div></center>
+
+## Installation
+
+[![Open Lockly GATTspeed in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=frozenmartini&repository=Lockly-GATTspeed&category=integration)
+
+Install **Lockly GATTspeed** from the Marketplace, restart Home Assistant and follow the [setup guide](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/install-and-setup.md).
+
+## Requirements
+
+- A supported Lockly lock
+- Home Assistant 2026.11 or later with Bluetooth enabled
+- A Bluetooth adapter or ESPHome Bluetooth proxy within range of the lock
+- A Lockly **Admin** or **Sub Admin** account with access to the lock’s master code
+
+Dispatch and Logbook need updates from the door. [Check requirements and limitations](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/troubleshooting-and-limits.md).
+
+**Anyone who can use your Home Assistant can unlock your door.** Review [security and privacy](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/security-and-privacy.md) before sharing access.
+
+## Documentation
+
+**[Read the user guide](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/user-guide.md)**
+
+## Credits
 
 Independently implemented from a study of the Lockly Android apps. The integration carries the
 Lockly app's own cloud sign-in constants (`cloud_keys.py`), which the app ships to every phone.

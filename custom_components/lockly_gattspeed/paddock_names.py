@@ -235,7 +235,8 @@ class HearingNamer:
     one the readings are stamped with). The Paddock calls `notify` on every
     pass, and `close` when it stops following the lock; whoever `listen`s
     (the lock's held rows) looks again then. `user_names` gives the lock's
-    stored user names, read at every ask so a Sync names counts at once
+    shown names, read at every ask so a names sync or a rename on the
+    Logbook page counts at once
     (the Paddock hands over the link's, `link.user_names`)."""
 
     def __init__(self, lock_id: str, recorder: Any, mono: Callable[[], float],

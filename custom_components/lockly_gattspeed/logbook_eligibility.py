@@ -11,8 +11,9 @@ Two things follow the source, each by its own question (rework #63; owner,
 
 * the **automation event** (`lockly_gattspeed_event`): `event_eligible`;
 * the **Logbook** -- its rows, the Logbook sensor and its device:
-  `logbook_eligible`. Today that is the same answer; a Logbook the user has
-  switched off is to be asked here, and leaves the event alone.
+  `logbook_eligible`. The same answer, except for a Logbook the user has
+  switched off on the lock's Logbook page (`CONF_LOGBOOK`, rework #108; owner,
+  2026-12-13): `off`, and the event is left alone.
 
 *Configured*, not *answering*: a contact that is temporarily unavailable still
 qualifies, because it is still the contact the lock's reads follow.
@@ -60,6 +61,8 @@ WHY_APPLE_HOME = "apple_home"
 WHY_PUSH = "push"
 WHY_ADVERT = "advert"
 WHY_NONE = "none"
+WHY_OFF = "off"
+"""The user switched the lock's Logbook off (`CONF_LOGBOOK`, rework #108)."""
 
 
 def source_why(link: Any) -> str:
@@ -83,14 +86,18 @@ def event_eligible(link: Any) -> bool:
 
 
 def logbook_why(link: Any) -> str:
-    """Why this lock has a Logbook: its source, or `none`."""
+    """Why this lock has a Logbook: `off` when the user switched it off on
+    the Logbook page (rework #108; the event is left alone, `event_eligible`),
+    else its source, or `none`."""
+    if not getattr(link, "logbook_on", True):
+        return WHY_OFF
     return source_why(link)
 
 
 def logbook_eligible(link: Any) -> bool:
     """Whether this lock has a Logbook right now: its rows, the Logbook
     sensor and its device."""
-    return logbook_why(link) != WHY_NONE
+    return logbook_why(link) not in (WHY_NONE, WHY_OFF)
 
 
 class LogbookEligibility:

@@ -86,7 +86,8 @@ async def async_refetch_codes(hass: HomeAssistant, entry: Any,
     proves them on the lock, and a refusal there is counted like any other.
     Unchanged codes, no saved login, or any failure change nothing. Returns
     the outcome, which `credential_refetch` records; never the codes."""
-    from .account import async_reject_login, stored_login
+    from .account import stored_login
+    from .account_signin import async_reject_saved_login, login_revision
     from .cloud import (
         STEP_LOGIN,
         CloudAuthError,
@@ -99,11 +100,12 @@ async def async_refetch_codes(hass: HomeAssistant, entry: Any,
     outcome = "failed"
     error: str | None = None
     try:
-        login = stored_login(entry)
+        login = stored_login(entry, hass)
         if login is None or not cloud_available():
             outcome = "no_saved_login"
             return outcome
         email, password_hash = login
+        revision = login_revision(hass, email)
         try:
             locks = await async_fetch_account(
                 async_get_clientsession(hass), email, password_hash)
@@ -112,7 +114,8 @@ async def async_refetch_codes(hass: HomeAssistant, entry: Any,
             if err.step == STEP_LOGIN:
                 # The same as the sign-in's: the server refused the pair
                 # itself, so it is dropped and the account's card raised.
-                async_reject_login(hass, entry, err.cod, password_hash, email=email)
+                await async_reject_saved_login(
+                    hass, entry, email, password_hash, err.cod, revision)
             return outcome
         except (CloudError, TimeoutError, OSError):
             outcome = "unreachable"

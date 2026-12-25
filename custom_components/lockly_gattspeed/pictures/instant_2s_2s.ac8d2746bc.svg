@@ -1,0 +1,159 @@
+<!-- Roboto © 2011 Google Inc., Apache License 2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="125" viewBox="0 0 350 125" role="img" aria-labelledby="title facts">
+  <title id="title">When updates arrive</title>
+  <desc id="facts">Lock state — Instant. Dispatch — 2 s. Logbook — 2 s.</desc>
+  <style>
+    @font-face{font-family:gs;font-weight:700;src:url('data:font/woff2;base64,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')}
+    :root {
+      color-scheme:light dark;
+      --ink:#202020; --sub:#505050; --paper:#fff; --edge:#c2c2c2;
+      --low:#f3f3f3; --back:#dcdcdc; --shadow:#222; --wash:#ffe7ad; --marker:#f9b821;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --ink:#f5f5f5; --sub:#c4c4c4; --paper:#2d2d2d; --edge:#626262;
+        --low:#363636; --back:#525252; --shadow:#000; --wash:#1b403c; --marker:#43c6b5;
+      }
+    }
+    text { font-family:gs,Roboto,sans-serif; fill:var(--ink); }
+    .section, .tag {
+      fill:var(--sub); font-size:11px; font-weight:600;
+      text-transform:uppercase; letter-spacing:.4px;
+    }
+    /* Centre the pair using the local font's natural advance, including the icon. */
+    @supports (transform-box:fill-box) {
+      .label { transform-box:fill-box; transform:translateX(-50%); }
+    }
+    .name { font-size:14px; letter-spacing:-.26px; font-weight:700; }
+    .symbol { stroke:var(--ink); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+    .time { text-anchor:middle; font-variant-numeric:tabular-nums; }
+    .note { font-size:12px; font-weight:450; letter-spacing:-.1px; }
+    .answer { font-size:16px; font-weight:680; letter-spacing:-.38px; }
+    .short { font-size:20px; font-weight:680; letter-spacing:-.64px; }
+    .absent { font-size:16px; font-weight:600; letter-spacing:-.46px; fill:var(--sub); }
+    .pen { fill:var(--marker); opacity:.38; animation:mark 15s cubic-bezier(.38,.06,.24,1) infinite both; }
+    .later { animation-delay:.65s; }
+    @keyframes mark {
+      0%, 2% { transform:scaleX(0); opacity:.55; }
+      7.6%, 16% { transform:scaleX(1); opacity:.55; }
+      26.8%, 100% { transform:scaleX(1); opacity:0; }
+    }
+    @media (prefers-reduced-motion:reduce) { .pen { animation:none; } }
+  /* The diagonal x + y = -9 stays fixed while the free end of the fold moves.
+   Round 8 D's smaller inward tuck keeps the long "command" line clear. */
+@media (prefers-reduced-motion:no-preference) {
+  .corner {
+    transform-origin:-4.5px -4.5px;
+    animation:curl 5.6s ease-in-out infinite;
+  }
+  .middle .corner { animation-delay:-2.8s }
+  .command .corner { animation-name:tuck }
+}
+@keyframes curl {
+  0%,12%,90%,100% { transform:matrix(1,0,0,1,0,0) }
+  53% { transform:matrix(1.36,.36,.36,1.36,0,0) }
+}
+@keyframes tuck {
+  0%,12%,90%,100% { transform:matrix(1,0,0,1,0,0) }
+  53% { transform:matrix(.76,-.24,-.24,.76,0,0) }
+}
+.far { display:none }
+@media (prefers-color-scheme:dark) { .far { display:inline; fill:#000; opacity:.7 } }
+</style>
+  <defs>
+    <linearGradient id="stock" x2=".12" y2="1">
+      <stop stop-color="var(--paper)" /><stop offset=".58" stop-color="var(--paper)" />
+      <stop offset="1" stop-color="var(--low)" />
+    </linearGradient>
+    <linearGradient id="turned" x1=".1" y1=".05" x2=".82" y2=".95">
+      <stop stop-color="var(--back)" /><stop offset=".62" stop-color="var(--paper)" />
+      <stop offset="1" stop-color="var(--edge)" />
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-200%" width="120%" height="500%">
+      <feGaussianBlur stdDeviation="1.1" />
+    </filter>
+    <pattern id="fibres" width="37" height="23" patternUnits="userSpaceOnUse">
+      <path d="m3 7 3-.3m11 8 1-.15m-8 5 1.5-.1m8-16 2.5.1m8 6 3-.15m-7 9 1.6.1" stroke="var(--ink)" stroke-opacity=".042" stroke-width=".65" stroke-linecap="round" />
+    </pattern>
+    
+    <g id="stroke">
+      <path d="M0 2.3 9 1.1Q43 .1 74 .5L96 0 93.4 3.2 95 3.3 92.2 7.4 93.5 8                89 10Q49 9.5 21 11L1 12.4 3.2 9 .5 9.2 2.5 6Z" />
+      <path d="M2 1Q27-.8 72-.4L22 1.2ZM11 12.6Q47 9.6 94 10.4L68 11.2ZM90 1 98 0 94 5Z" opacity=".68" />
+    </g>
+    
+    <g id="fold">
+      <path d="M-10.6-.4Q-10.8-9.2-9.9-10L-.4-9-9 0Z" fill="var(--shadow)" opacity=".13" />
+      <path d="M-9 0Q-8.3-3.6-9-9Q-4.5-8.3 0-9Z" fill="url(#turned)" stroke="var(--edge)" stroke-width=".8" stroke-linejoin="round" />
+    </g>
+  </defs>
+  <text class="section" x="21" y="19">When updates arrive</text>
+  <text class="tag" x="338" y="19" text-anchor="end">Local only</text>
+  <g transform="translate(67 44)">
+    <g class="label" transform="translate(-45.96 0)">
+      <g class="symbol" transform="translate(-3.588 -13.616) scale(0.92)">
+        <path d="M6.4 8.5V6.4a3.6 3.6 0 1 1 7.2 0v2.1" fill="none" />
+        <path d="M3.9 8.5h12.2v6.7l-2.7 2.7H3.9Z" fill="var(--paper)" />
+        <path d="M13.4 17.9v-2.7h2.7M9.6 11.8v2.3" fill="none" />
+      </g>
+      <text class="name" x="17.414" y="0">Lock state</text>
+    </g>
+  </g>
+  <g transform="translate(175 44)">
+    <g class="label" transform="translate(-42.09 0)">
+      <g class="symbol" transform="translate(-1.288 -13.616) scale(0.92)">
+        <path d="m1.4 8.5 17.1-6-4.1 15-4.8-4.9-2.3 3 .2-5.1Z" fill="var(--paper)" />
+        <path d="m7.5 10.5 11-8-8.9 10.1" fill="var(--back)" />
+      </g>
+      <text class="name" x="20.672" y="0">Dispatch</text>
+    </g>
+  </g>
+  <g transform="translate(283 44)">
+    <g class="label" transform="translate(-41.24 0)">
+      <g class="symbol" transform="translate(-1.932 -13.616) scale(0.92)">
+        <path d="M10 5.4 2.1 3.8v11.5l7.9 1.6 7.9-2.2V3.2Z" fill="var(--paper)" />
+        <path d="M10 5.4v11.5l7.9-2.2V3.2Z" fill="var(--back)" />
+        <path d="m15.4 4 .05 3 2.45-.8" fill="none" />
+      </g>
+      <text class="name" x="19.976" y="0">Logbook</text>
+    </g>
+  </g>
+  <g class="paper" transform="translate(18 54)">
+    <g class="far"><filter id="lift-0" filterUnits="userSpaceOnUse" x="-15" y="0" width="125" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H90L94 60.5Q47.5 63.5 1 61.5Z" filter="url(#lift-0)" /></g><path d="M1 59Q49 60.5 94 55L87 61.3Q49 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#fibres)" />
+    <g class="outer" transform="translate(98 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g class="paper" transform="translate(126 54)">
+    <g class="far"><filter id="lift-1" filterUnits="userSpaceOnUse" x="-15" y="0" width="125" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H90L94 60.5Q47.5 63.5 1 61.5Z" filter="url(#lift-1)" /></g><path d="M1 59Q49 60.5 94 55L87 61.3Q49 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#fibres)" />
+    <g class="middle" transform="translate(98 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g class="paper" transform="translate(234 54)">
+    <g class="far"><filter id="lift-2" filterUnits="userSpaceOnUse" x="-15" y="0" width="125" height="85"><feGaussianBlur stdDeviation="2" /></filter><path d="M5 14H90L94 60.5Q47.5 63.5 1 61.5Z" filter="url(#lift-2)" /></g><path d="M1 59Q49 60.5 94 55L87 61.3Q49 62.3 1 60Z" fill="var(--shadow)" opacity=".16" filter="url(#soft)" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#stock)" stroke="var(--edge)" stroke-width=".85" stroke-linejoin="round" />
+    <path d="M0 0H98V51L89 60H0Z" fill="url(#fibres)" />
+    <g class="outer" transform="translate(98 60) scale(1)"><g class="corner"><use href="#fold" />
+  </g></g></g>
+  <g fill="var(--wash)" transform="translate(67 91) rotate(-1) scale(0.68527 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen" href="#stroke" data-column="0" />
+    </g>
+  </g>
+  <g fill="var(--wash)" transform="translate(175 91) rotate(1) scale(0.33852 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen later" href="#stroke" data-column="1" />
+    </g>
+  </g>
+  <g fill="var(--wash)" transform="translate(283 91) rotate(-1.4) scale(0.33852 0.89) translate(-49 -5.8)">
+    <g class="ink">
+      <use href="#stroke" />
+      <use class="pen later" href="#stroke" data-column="2" />
+    </g>
+  </g>
+  <text class="time short" x="67" y="91">Instant</text>
+  <text class="time short" x="175" y="91">2 s</text>
+  <text class="time short" x="283" y="91">2 s</text>
+  </svg>

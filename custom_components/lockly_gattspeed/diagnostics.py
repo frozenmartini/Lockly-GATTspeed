@@ -39,7 +39,7 @@ from .const import (
 from .models import LocklyGattspeedConfigEntry
 from .paddock import is_lock, is_paddock, phones
 from .report_mask import mask_mac
-from .sidecar_card import CONF_BOARD_ROLE, is_sidecar_entry
+from .sidecar_card import CONF_BOARD_ROLE, is_old_sidecar_card, is_sidecar_entry
 
 TO_REDACT = {
     CONF_ADDRESS, CONF_MASTER_CODE, CONF_LOCK_UUID, CONF_HOUSE_CODE,
@@ -80,6 +80,22 @@ def _radio(value: Any) -> str | None:
     be the raw source when a holder has no scanner, and a local adapter's
     source is its Bluetooth MAC: masked, so none reaches a public issue."""
     return None if not value else mask_mac(str(value))
+
+
+def _board_block(card: Any) -> dict[str, Any]:
+    """One board on the Sidecar card. No board MAC and no lock address:
+    owner-specific, and not needed to tell whether the board works."""
+    board = card.board
+    return {"online": card.online,
+            "actions": sorted(board.services) if board else [],
+            # Whether the board is at a door with no lock, which is what it
+            # last said it is ("lock" or "phones"; None until it says).
+            "serves_no_lock": card.serves_no_lock,
+            "role": card.entry.options.get(CONF_BOARD_ROLE),
+            "watching_a_lock": card.watched() is not None,
+            "locks_here": len(card.locks_here()),
+            "locks_chosen": len(card.chosen_locks()),
+            "status": {k: v for k, v in (card.status or {}).items() if k != "lock"}}
 
 
 def _lock_row(index: int, entry: Any, this: Any, shared: bool) -> dict[str, Any]:
@@ -125,20 +141,12 @@ async def async_get_config_entry_diagnostics(
         # follows that person's phone.
         return {"kind": "paddock", "phones": len(phones(entry))}
     if is_sidecar_entry(entry):
-        # No board MAC and no lock address: owner-specific, and not needed to
-        # tell whether the card works.
-        card = entry.runtime_data
-        board = card.board
-        return {"kind": "sidecar", "online": card.online,
-                "actions": sorted(board.services) if board else [],
-                # Whether the board is at a door with no lock, which is what
-                # it last said it is ("lock" or "phones"; None until it says).
-                "serves_no_lock": card.serves_no_lock,
-                "role": entry.options.get(CONF_BOARD_ROLE),
-                "watching_a_lock": card.watched() is not None,
-                "locks_here": len(card.locks_here()),
-                "locks_chosen": len(card.chosen_locks()),
-                "status": {k: v for k, v in (card.status or {}).items() if k != "lock"}}
+        cards = getattr(getattr(entry, "runtime_data", None), "cards", None)
+        if not isinstance(cards, dict):
+            # A card from before the boards moved into one card, refused at
+            # setup, or a card not loaded: nothing runs to describe.
+            return {"kind": "sidecar", "old_card": is_old_sidecar_card(entry)}
+        return {"kind": "sidecar", "boards": [_board_block(card) for card in cards.values()]}
     runtime = _runtime(entry)
     summary = _locks_summary(hass, entry)
     if runtime is None or getattr(runtime, "link", None) is None:

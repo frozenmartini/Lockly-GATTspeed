@@ -1,12 +1,60 @@
 # Automations and several locks
 
-Your automations can listen for the Lockly GATTspeed event `lockly_gattspeed_event` or react when the [Logbook sensor's attributes](using-the-lock.md#the-logbook-sensor) change.
+To turn on a light when someone unlocks with a PIN, use the automation editor in Home Assistant.
+
+1. Go to **Settings → Automations & scenes** and open or create an automation.
+2. Select **Add trigger**, search for `Lockly` and choose **Lockly Dispatch Automation**.
+3. Add your lock’s device as the target. If you have several locks and want the light to come on for just one, select only that lock.
+4. Under **Locked / Unlocked**, choose **Unlocked**. Leave **Who** empty to include everyone. Under **How**, choose **PIN pad**.
+5. Add an action to turn on the light you want, then save the automation.
+
+To turn on the light for fingerprint unlocks too, add **Fingerprint** under **How**. Now either method works, and locking won’t turn on the light. To limit the automation to one person, choose their name under **Who**.
+
+Lockly GATTspeed uses the **Last operator** sensor to identify the lock and fill in the choices under **Who**. You can [import names from Lockly or edit them in Home Assistant](settings.md#logbook). The sensor is under **Diagnostic** on the lock’s device page. Leave it enabled and visible when you target the device. If the editor offers the sensor itself as a target, you can select it directly.
+
+Dispatch sends lock activity to your automations and can notify your phone. Dispatch needs a [feed](how-it-works.md#how-home-assistant-hears-changes-the-feeds), a way for GATTspeed to hear about changes it didn’t make. You can turn off the [**Logbook**](settings.md#logbook) and keep using the trigger.
+
+If you just want lock notifications on your phone, choose your locks, people and methods in the [Paddock phone settings](settings.md#phone-notifications-the-paddock).
+
+## Choosing when the automation runs
+
+The trigger runs only when every field you fill in matches. Within each field, any one of your choices can match.
+
+| Field | What to choose |
+|---|---|
+| **Locked / Unlocked** | Choose **Locked** or **Unlocked**, or leave the field empty for both. |
+| **Who** | Choose one or more names. On an older-command lock, you can also choose a PIN, fingerprint, eBadge or RFID card label. Choose **No name** when you want to match records with no name. Leave the field empty to include everyone, even when there’s no name. |
+| **How** | Choose one or more methods, such as **PIN pad** or **Fingerprint**. Leave the field empty to include all regular lock and unlock methods. |
+
+Under **How**, **hardware** means the hardware auto-lock and **Auto lock** means the Home Assistant auto-lock. Neither names a person. If you select either or both of these methods and no others, leave **Who** empty or choose **No name**. The editor won’t let you save a person’s name with just these methods.
+
+## Checking who last used the lock
+
+If you want the automation to run for the person who just unlocked, choose them under **Who** on the trigger. You don’t need a separate condition.
+
+A condition is useful when something else starts the automation. For example, when a motion sensor detects movement, you might want to check who last used the lock before turning on a light.
+
+1. In the automation editor, select **Add condition** and search for `Lockly`.
+2. Choose **Lockly last operator** and select your lock.
+3. Under **Who**, choose one or more names or **No name**. To check the method as well, choose it under **How**.
+
+The condition reads **Last operator** when the automation reaches that step. If someone else has used the lock in the meantime, the condition checks the more recent use. A [former name](settings.md#where-youll-see-a-new-name) can still match.
+
+GATTspeed updates **Last operator** before **Lockly Dispatch Automation** runs for that lock. Home Assistant’s own **Lock unlocked** trigger can run sooner, while **Last operator** still shows the previous use.
+
+### When the phone condition applies
+
+**Lockly phone home/away** checks one phone’s Paddock presence tracker when the automation reaches the condition. Choose the phone under **Phone**, then **Home** or **Away** under **Phone is**. To check more phones, add the condition once for each and combine them with Home Assistant’s **And**, **Or** and **Not** blocks.
+
+The [Paddock for phone notifications](settings.md#phone-notifications-the-paddock) is a list of phones. Adding a phone there doesn’t create the tracker this condition needs.
+
+**Lockly last operator** needs at least one **Last operator** sensor. If you select several, every one must pass. In both Lockly conditions, a missing, unknown or unavailable reading fails the check, so a phone whose tracker is unknown counts as neither home nor away. To check that a phone is away, choose **Away**: a **Not** block around **Home** also passes when the tracker is unknown.
 
 ## The event `lockly_gattspeed_event`
 
-You can see the event under Events in Home Assistant's Developer Tools. GATTspeed sends it on the event bus. It does not appear on Home Assistant's Activity screen.
+If you already use `lockly_gattspeed_event`, your automation can keep listening for it on Home Assistant’s event bus. You can inspect it under **Events** in **Developer Tools**. The bus event doesn’t appear on Home Assistant’s Activity screen.
 
-Your lock must have a [Logbook](using-the-lock.md#the-logbook-sensor) to send events. Dispatch sends the automation event for every way of locking or unlocking, and the [phone notifications](settings.md#phone-notifications-the-paddock) of the phones in the Paddock.
+Dispatch sends the event for every way of locking or unlocking and can also send [phone notifications](settings.md#phone-notifications-the-paddock). Like the [Logbook](using-the-lock.md#the-logbook-sensor), Dispatch needs a feed. Events and phone notifications continue with the Logbook off.
 
 Each lock or unlock sends one event, including repeated locks or unlocks. This applies both to your commands and to changes you did not make. The lock's internal notices never send an event.
 
@@ -14,9 +62,9 @@ The event tells you when the change really happened, not when GATTspeed learned 
 
 If the lock's [lock status push](how-it-works.md#cloud-notifications) has already updated the bolt position in Home Assistant, reading the corresponding record usually does not send a second event. When GATTspeed reads the lock's records after that push, the newest lock or unlock record can still send an event if it changes the bolt position shown.
 
-A feed is how Home Assistant hears about a change it did not make. When the [Cloud Notifications feed](how-it-works.md#cloud-notifications) brings the lock status push for a PIN pad, Fingerprint, Face ID, RFID card, eBadge, Alexa or Google operation, Dispatch can wait up to **4 seconds** for the person's name. If the name has not arrived by then, Dispatch sends the event without it. A notification that names nobody ends the wait immediately. A few PIN pad and Fingerprint uses, such as a guest's or staff member's code, never wait, because the lock records no person for them. Events from the other three [feeds](how-it-works.md#how-home-assistant-hears-changes-the-feeds) never wait for a name. Those feeds are the door sensor, the Apple Home broadcast and the Bluetooth broadcast.
+When the [Cloud Notifications feed](how-it-works.md#cloud-notifications) brings the lock status push for a PIN pad, Fingerprint, Face ID, RFID card, eBadge, Alexa or Google operation, Dispatch can wait up to **4 seconds** for the person's name. If the name has not arrived by then, Dispatch sends the event without it. A notification that names nobody ends the wait immediately. A few PIN pad and Fingerprint uses, such as a guest's or staff member's code, never wait, because the lock records no person for them. Events from the other three [feeds](how-it-works.md#how-home-assistant-hears-changes-the-feeds) never wait for a name. Those feeds are the door sensor, the Apple Home broadcast and the Bluetooth broadcast.
 
-You can use the following fields in an automation.
+The table lists the fields in `trigger.event.data` for automations that listen on the event bus. For example, the name is in `trigger.event.data.user`. With **Lockly Dispatch Automation**, you read the name directly from `trigger.user`.
 
 | Field | What it holds |
 |---|---|
@@ -27,7 +75,8 @@ You can use the following fields in an automation.
 | `event_id` | This is the lock's record number. It is empty for a lock status push because the push carries no record number. |
 | `open_type` | This is the number the lock uses for this kind of record. |
 | `event_name` | This is the lock's name for the record. The Logbook sensor calls it `method`. |
-| `pwd_id` | This identifies the slot named in the lock's record. A lock status push carries no slot. For an event from a push, the value is 0 for an app lock or unlock, the slot named in Lockly's notification, or empty. |
+| `pwd_id` | This gives the number carried by the lock's record. A lock status push carries no slot. For an event from a push, the value is 0 for an app lock or unlock, the slot named in Lockly's notification, or empty. |
+| `slot` | This identifies the person or credential slot even if it has no display name. Its formats are `person_<number>`, `pin_<number>`, `fingerprint_<number>`, `ebadge_<number>` and `card_<number>`. It is `null` if the event has no usable slot. |
 | `relation_user_id` | This identifies the person referenced in the lock's record. It is empty for a lock status push. |
 | `when_lock` | This is the lock's own time stamp for the record. It is empty for a lock status push. |
 | `when_utc` | This tells you when the change happened, in UTC. |
@@ -41,21 +90,46 @@ You can use the following fields in an automation.
 
 An event from a lock status push describes a change that GATTspeed has yet to confirm by reading the lock's record. The fields marked "empty" for a lock status push are empty on that event, and both `frame` and `trigger` identify the push. For a Bluetooth broadcast, `relation_user_id` is 0 and the event has no `when_lock`.
 
+On an older-command lock, the admin PIN uses `person_0`. If GATTspeed finds a fingerprint or RFID card by its alternate number, `slot` identifies its main slot. For those two methods GATTspeed reads a recorded 0 as 16. **Lockly Dispatch Automation** also supplies this identifier in `trigger.slot`.
+
+You'll see `null` for GATTspeed's own commands, automatic locks, records that don't move the bolt, and door actions such as using the thumbturn, key, Home Key or lock button. Hearing a name at the door doesn't supply a slot. One-time PINs on an older-command lock also have no usable slot. A lock status push has `null` when GATTspeed can't identify a slot, even if it has a name it can use as text.
+
+If you picked a name under **Who** in **Lockly Dispatch Automation** or a **Lockly last operator** condition, your automation keeps the text you saved. GATTspeed checks each new record against the current name and up to ten distinct former names for that person or slot, keeping the most recent ones. A former name still matches unless a person or credential on any running lock currently shows that name.
+<!-- CHECK: How the Home Assistant editor displays a saved Who name no longer offered is unsettled. -->
+
+If an import reads a usable list that no longer includes the slot, GATTspeed drops its former names. If a slot is deleted and reused between imports, GATTspeed can see that as one rename. An old name can then match the new person using that slot.
+
 ## How the Logbook sensor differs from the event
 
-**Use the event** if you want the fastest response and the fullest set of fields. Only the event can tell you about a change while the lock status push is the only source. Dispatch sends it as soon as the push arrives, apart from the possible wait for a name. If the push has already updated the bolt position, reading the corresponding record usually sends no second event. The newest lock or unlock record in a read made after the push can still send an event if it changes the bolt position shown.
+Use **Lockly Dispatch Automation** to act as soon as Dispatch reports a lock or unlock. If you need the full set of event fields, you can listen for `lockly_gattspeed_event`. Both can tell you about a change while the lock status push is the only source. Dispatch waits briefly for a name in the cases described above. Reading the matching record later usually won’t send another event. The newest record can still send one if it changes the bolt position shown in Home Assistant.
 
 **Use the Logbook sensor** if you want your automation to run when GATTspeed reads the lock's own record. The sensor updates only if that record is the newest visible one, even when a lock status push has already announced the change. Its attributes are `event_id`, `lock_log`, `user`, `method` and `when`.
 
-Both triggers require a Logbook. The event fires for every way of locking or unlocking. You cannot turn off the event or the sensor's record updates.
+The event and Logbook sensor both need a feed. If you turn off [**Enable Logbook**](settings.md#logbook) for this lock, the event keeps firing. The sensor becomes unavailable and your automation stops receiving its new-record updates.
 
-When you trigger on the sensor, **never trigger on its state**: the state is always `active`, so a trigger with `to: active` never runs for a new record. Use a state trigger on the sensor **without `to:`**, which runs when an attribute changes. Each new record has a different `event_id`, so the sensor's attributes always change. If GATTspeed syncs a name later, it leaves the attributes alone and your automation does not run a second time.
+**Last operator** is a separate sensor. Its choices refresh when you edit or import names. You can read the former names from the last event in its `former_names` attribute. GATTspeed restores the sensor's state and record attributes together after a restart, so they can show earlier names until the next event. The raw event and GATTspeed's trigger payload omit `former_names`.
+
+When you trigger on the Logbook sensor, **never trigger on its state**. It stays `active` while available, so a trigger with `to: active` never runs for a new record. Use a state trigger on the sensor **without `to:`**, which runs when an attribute changes. Each new record has a different `event_id`, so the sensor's attributes always change. If GATTspeed updates a name later, it leaves the attributes alone and your automation does not run a second time.
 
 ## Examples
 
-In `configuration.yaml`, put these automations under the `automation:` key. If you use **Edit in YAML** in the automation editor or paste into `automations.yaml`, leave out the `automation:` line and start at `- alias:`.
-
 ### Example: who unlocked the door
+
+Choose **Lockly Dispatch Automation**, select your lock and set **Locked / Unlocked** to **Unlocked**. To announce who unlocked it, add an action that speaks a message. You can use this template in the message field.
+
+```jinja
+{{ trigger.user | default('Someone', true) }} unlocked by {{ trigger.method_word }}.
+```
+
+If the record names nobody, you’ll hear “Someone”. On an older-command lock, you may hear the label of the credential that was used.
+
+The trigger gives you the name in `trigger.user`, the action in `trigger.action` and the method in `trigger.method`. For example, a PIN unlock gives you `unlocked` and `keypad`. Use `trigger.method_word` for the words you’d say aloud, such as “PIN pad”. When GATTspeed can identify a person or credential slot, `trigger.slot` gives you its identifier, such as `pin_3`.
+
+**Examples for the event bus and Logbook sensor**
+
+The following YAML examples use the event bus or the [Logbook sensor’s attributes](using-the-lock.md#the-logbook-sensor). In the first example, the name comes from `trigger.event.data.user` because the automation listens for `lockly_gattspeed_event`.
+
+In `configuration.yaml`, put the following automations under `automation:`. In `automations.yaml`, omit `automation:` and start with `- alias:`. In **Edit in YAML** for a single automation, start with `alias:` and align `triggers:`, `conditions:` and `actions:` with it.
 
 This automation uses the event to notify your phone every time someone unlocks the door. Replace the example's notify service with your own.
 
@@ -80,6 +154,15 @@ automation:
 Set `lock_name` to the lock's name exactly as it appears. This lets you choose [one lock among several](#automations-for-one-lock-among-several). The condition checks the plain text of `message`, so check a real event in Developer Tools first.
 
 If someone uses a thumbturn or key, or if the name arrives too late, `user` is empty and the notification says "Someone".
+
+If your raw event filter or template compares `user`, it matches the displayed text. To follow PIN 3 through a rename, keep the example's lock filter and add this second item under `conditions:`.
+
+```yaml
+      - condition: template
+        value_template: "{{ trigger.event.data.slot == 'pin_3' }}"
+```
+
+Different locks can use the same slot number. If you reassign PIN 3 on the selected lock, the template follows whoever uses that PIN next.
 
 You can also use the Logbook sensor to announce who came home. This example sends the Logbook sentence to your phone.
 
@@ -127,19 +210,23 @@ Use the entity ID of the door contact you chose in the lock's settings in place 
 
 ## Several locks
 
-You can add as many locks as you like. Each lock has its own Home Assistant entry, lock device and Logbook device. GATTspeed keeps a separate connection record for each lock, and each lock has its own single Bluetooth connection.
+You can add as many locks as you like. Each lock has its own Home Assistant entry and lock device. Under each lock's card, Home Assistant shows two subentries. You'll find the lock device under **Lock** and the Logbook device under **Logbook** if the lock has one.
 
-You choose the door contact, Home Assistant auto-lock, Apple Home, Cloud Notifications and [Report Log](using-the-lock.md#report-log) settings for each lock separately. The phones that get notifications are the home's, in the [Paddock](settings.md#phone-notifications-the-paddock): each phone chooses which locks notify it.
+The **Logbook** subentry is empty until the lock first has a Logbook. GATTspeed then adds the Logbook device and sensor. The sensor is available only while the Logbook is on and the lock has a feed. If the lock loses its feed or you turn the Logbook off, the device and sensor stay there and the sensor shows **Unavailable**.
+
+GATTspeed keeps a separate connection record for each lock, and each lock has its own single Bluetooth connection.
+
+You can choose a door sensor and Home Assistant auto-lock delay for each lock. You can also check its Apple Home pairing and turn **Receive cloud updates** or [**Report Log**](using-the-lock.md#report-log) on or off where available. In the [Paddock](settings.md#phone-notifications-the-paddock), choose which locks notify each phone.
 
 Home Assistant works with one Lockly home. All locks on a Lockly account share one sign-in. For Cloud Notifications, they share one connection to Lockly's MQTT server for the locks' status pushes and one registered device, but each lock has its own switch. The locks also share the radios that Home Assistant uses to reach them over Bluetooth. Each lock can use any radio that hears it.
 
 ### One Lockly account
 
-You only need to sign in on the first lock. GATTspeed saves one sign-in and one sign-in token per Lockly account. Every lock on the account uses them, including a lock that had lost its sign-in.
+Installed locks on an account share one sign-in session. Automatic sign-in is controlled by [Remember my Lockly sign-in](settings.md#account-settings).
 
-If Lockly refuses the saved sign-in, you'll see one notice for all the account's locks, "Lockly account sign-in stopped working". Open the settings of any running lock on that account and use "Sync names from the Lockly app". GATTspeed saves the new sign-in for the whole account. A disabled lock or one that has not loaded cannot do this. In the meantime, you can still lock and unlock over Bluetooth and see the lock's state.
+If the account needs a new sign-in, Home Assistant shows one [Repairs notice](troubleshooting-and-limits.md#when-lockly-refuses-the-saved-sign-in). Sign in there once for the account. Bluetooth control and lock state keep working while the notice is open.
 
-If you sign in with an email address for a different account, GATTspeed removes that lock from the old account's Cloud Notifications device. It also drops the old account's saved token if no other lock uses it.
+Reauthenticating a lock to a different account clears its old Cloud Notifications channel from Home Assistant. GATTspeed asks Lockly to remove the channel when the old account still has a usable session. If this was the last lock on the old account, Home Assistant deletes its saved sign-in and session.
 
 ### One Lockly home per Home Assistant
 
@@ -149,7 +236,7 @@ When you add a second lock, the picker lists only the account's locks in the fir
 
 ### Cloud Notifications
 
-GATTspeed uses one connection to Lockly's MQTT server for the lock status pushes from every lock on an account. It registers one device for the whole account. You can turn off "Receive this lock's cloud notifications" for one lock without affecting the others. [How Home Assistant hears changes](how-it-works.md#how-home-assistant-hears-changes-the-feeds) explains how the pushes work.
+GATTspeed uses one connection to Lockly's MQTT server for the lock status pushes from every lock on an account. It registers one device for the whole account. You can turn off **Receive cloud updates** for one lock without affecting the others. [How Home Assistant hears changes](how-it-works.md#how-home-assistant-hears-changes-the-feeds) explains how the pushes work.
 
 ### Radios
 
@@ -159,15 +246,17 @@ You can read how GATTspeed [chooses a radio for a connection](how-it-works.md#ra
 
 ### Locks with the same name
 
-A Lockly notification identifies the lock only by name. If two locks on the same account share a name, GATTspeed cannot tell which lock the notification belongs to. It drops those notifications, so Cloud Notifications cannot tell you who locked or unlocked either lock.
+Lockly identifies the lock by name in a notification. If two locks on the same account share a name, GATTspeed ignores those notifications for both locks. The lock status push still updates the lock state. GATTspeed checks the lock’s activity log for a name to include in the event and, if enabled, the Logbook entry.
 
-The lock status push and other features still work. GATTspeed reads the lock's own record to find the name for the event, and the name then appears in the Logbook.
+The lock picker warns you with “Some locks on this account share a name.” The **Cloud feed** page says “Another lock on your Lockly account has the same name as this one.”
 
-The lock picker warns you with "Some locks on this account share a name". The Cloud Notifications page says "Another lock on your Lockly account has the same name as this one." Give each lock a different name in the Lockly app, then run "Sync names from the Lockly app" in the lock's settings.
+Give each lock a different name in the Lockly app. In Home Assistant, open the [**Logbook** gear](settings.md#logbook) beneath a running lock on that account, turn on **Import names from Lockly** and press **Submit**.
 
 ### Automations for one lock among several
 
-To have your automation react to just one lock, filter the event by either `lock_name` or `entry_id`. In the [example showing who unlocked the door](#example-who-unlocked-the-door), the `lockly_gattspeed_event` trigger filters on `lock_name`. If you use a sensor trigger, each lock has its own Logbook sensor on its own Logbook device.
+For **Lockly Dispatch Automation**, select just the device for the lock you want. If you choose the sensor directly, select that lock’s **Last operator** sensor.
+
+If you listen for `lockly_gattspeed_event`, filter by `lock_name` or `entry_id`. The event example under [who unlocked the door](#example-who-unlocked-the-door) uses `lock_name`. If you trigger on Logbook entries, choose the **Logbook** sensor on that lock’s Logbook device, if it has one.
 
 ### Removing one lock
 

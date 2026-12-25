@@ -1,11 +1,13 @@
-# The automation editor's Lockly conditions, type D (owner, 2026-12-10). The
-# words are in strings.json (`conditions`, `selector`).
+# The automation editor's Lockly conditions (owner, 2026-12-10). The words are
+# in strings.json (`conditions`, `selector`). `primary_entities_only: false`:
+# the "Last operator" sensor is a diagnostic entity.
 last_used_by:
   target:
     entity:
       integration: lockly_gattspeed
       domain: sensor
       device_class: enum
+    primary_entities_only: false
   fields:
     person:
       required: true
@@ -25,8 +27,26 @@ last_used_by:
           translation_key: method
           options: [keypad, oac, fingerprint, card, ebadge, face, multi_tier, twin_credential, duress, sub_admin, alexa, google, app, hand, exit_button, lock_buttons, hardware_autolock, home_key, home_app, zwave, ha_command, ha_autolock, auto_unlock, other]
 
+# One phone, so a field and no target: a target always takes several.
 phone_home:
-  target:
-    entity:
-      integration: lockly_gattspeed
-      domain: device_tracker
+  fields:
+    phone:
+      required: true
+      selector:
+        entity:
+          filter:
+            integration: lockly_gattspeed
+            domain: device_tracker
+    state:
+      required: true
+      default: home
+      selector:
+        select:
+          translation_key: phone_state
+          # Labels too: a condition just added is drawn before the words in
+          # strings.json have loaded, and keeps showing what is here.
+          options:
+            - value: home
+              label: Home
+            - value: not_home
+              label: Away

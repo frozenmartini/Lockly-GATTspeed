@@ -7,9 +7,9 @@ Lockly GATTspeed is a Home Assistant integration that lets you lock and unlock y
 GATTspeed uses your Lockly account in only a few situations.
 
 - When you add a lock, you sign in so GATTspeed can get the lock's codes and the names it shows for who used the lock: the people on a newer-command lock, or the labels of the PINs, fingerprints, eBadges and cards on an older-command lock.
-- If you want GATTspeed to read those names again, you can use the **Sync names from the Lockly app** setting.
+- To update the names for your account, open the [**Logbook** gear](settings.md#logbook), turn on **Import names from Lockly** and press **Submit**. This imports names once. You can also type names without signing in.
 - If the lock stops accepting its codes, GATTspeed gets them again. This can happen after you change the lock's master code.
-- On locks that support **Cloud Notifications**, GATTspeed can listen for the lock status pushes from Lockly's MQTT server through your account. Cloud Notifications are on by default where offered, and you can turn them off. The [lock family table](#a-supported-lock) shows which locks can use them, and [How Home Assistant hears changes](how-it-works.md#how-home-assistant-hears-changes-the-feeds) explains how they work.
+- If your lock has its own Wi-Fi, you can turn on **Receive cloud updates** under [**Cloud feed**](settings.md#cloud-notifications). It’s off by default. The [lock family table](#a-supported-lock) shows which locks support Cloud Notifications. [How Home Assistant hears changes](how-it-works.md#how-home-assistant-hears-changes-the-feeds) explains how they work.
 
 GATTspeed never uses your account to lock or unlock the door. Once you've added the lock, GATTspeed doesn't sign in to Lockly again when Home Assistant starts or reloads. If Cloud Notifications are on, GATTspeed does reopen the listen-only connection to Lockly's MQTT server each time Home Assistant starts. [Security and privacy](security-and-privacy.md) explains how GATTspeed communicates with Lockly.
 
@@ -21,7 +21,7 @@ Your lock accepts **one Bluetooth connection at a time**. GATTspeed connects whe
 
 ### Home Assistant and Bluetooth
 
-You need **Home Assistant 2026.10 or later**. On an older release, GATTspeed can't hear the lock's heartbeat, the signal the lock regularly sends over Bluetooth. You'll see a warning about this in Home Assistant's log.
+You need **Home Assistant 2026.11 or later**.
 
 Home Assistant also needs a Bluetooth radio within range of your lock. You can use the Home Assistant machine's own Bluetooth adapter, a USB Bluetooth adapter or an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) placed near the lock. If you use a USB adapter with a container or Docker installation, you need to pass the adapter through to Home Assistant.
 
@@ -29,9 +29,11 @@ GATTspeed chooses a radio that can reach the lock without any setup on your part
 
 A proxy running **ESPHome 2026.10.0 or later** stops trying to connect as soon as GATTspeed tells it to stop. An older proxy still works, but it can stay busy after GATTspeed gives up on a connection, until the attempt times out on the proxy.
 
-### A Lockly account that owns the lock
+<a name="a-lockly-account-that-owns-the-lock"></a>
 
-Sign in with the email address and password you use in the Lockly app. The lock must be on your account because GATTspeed reads its codes from that account during setup. You'll see both the locks you own and those you manage as a sub-admin.
+### A Lockly account with access to the lock
+
+You can sign in as an **Admin** or **Sub Admin** with the email address and password you use in the Lockly app. GATTspeed needs the lock’s master code during setup. If you’re a **Sub Admin**, you’ll see the lock only if your account has that code.
 
 ### A supported lock
 
@@ -67,8 +69,13 @@ GATTspeed supports only the locks in the model list. A lock never appears in the
 1. [Install and set up](install-and-setup.md) walks you through installing GATTspeed, adding a lock and removing one.
 2. [How it works](how-it-works.md) explains how GATTspeed uses the lock's single Bluetooth connection, how it chooses a radio, how the two lock families differ and how Home Assistant hears about changes it didn't make.
 3. [Using the lock](using-the-lock.md) shows you how to lock and unlock the door, what the lock entity and other entities show, when GATTspeed retries a command and what the messages and Jammed state mean.
-4. [The lock's settings](settings.md) explains how to select a door contact (a separate sensor on your door), set the Home Assistant auto-lock delay after the door shuts, configure Apple Home and Cloud Notifications, and sync names from the Lockly app. It also covers Dispatch, which sends the automation event and phone notification for a change, and the Paddock, the list of your home's phones that get those notifications.
-5. [Automations and several locks](automations.md) explains the automation event and the Logbook sensor, gives examples of automations and shows you how to use more than one lock.
+4. [The lock’s settings](settings.md) explains how to choose a door sensor, set the Home Assistant auto-lock delay, check your Apple Home pairing and turn on cloud updates.
+
+   Open the **Lock** gear for these settings. Open the [**Logbook** gear](settings.md#logbook) to turn the Logbook on or off, import names from Lockly or enter your own. [**Account settings**](settings.md#account-settings) is at the top of the Lockly GATTspeed integration page.
+
+   The settings page also explains how Dispatch sends lock activity to automations. In the Paddock, your home’s list of phones, you can choose which notifications each phone gets.
+
+5. [Automations and several locks](automations.md) shows you how to use **Lockly Dispatch Automation**, check who last used a lock and choose one lock among several. It also covers the Logbook sensor and the event fields used by existing automations.
 6. [Security and privacy](security-and-privacy.md) explains how GATTspeed protects commands, what Home Assistant stores and what GATTspeed sends to Lockly.
 7. [Troubleshooting and limits](troubleshooting-and-limits.md) explains what to do when you see a notice, how to sign in again, how to report a problem and the limits.
 8. [Supported models](supported-models.md) lists every supported model with its status (verified, supported or unsupported).

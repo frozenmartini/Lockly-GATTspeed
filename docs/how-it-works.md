@@ -6,45 +6,51 @@ When you lock or unlock your door from Home Assistant, Lockly GATTspeed sends th
 
 ### One connection at a time
 
-Your lock accepts **one Bluetooth connection at a time**. While GATTspeed is connected, the Lockly app on your phone, an Apple Home hub and a Lockly Secure Link WiFi Hub or Secure Link with Matter Support all have to wait. GATTspeed connects when it has work to do and lets go again so the app or a hub can use the lock.
+Your lock accepts **one Bluetooth connection at a time**. While GATTspeed is connected, the Lockly app on your phone, an Apple Home hub and a Lockly Secure Link WiFi Hub or Secure Link with Matter Support all have to wait.
 
-If you open the Lockly app while GATTspeed is using the lock or in the minute afterwards, the app can't connect over Bluetooth. Wait about a minute and try again.
+If the Lockly app can’t connect to an older-command lock over Bluetooth, try again as soon as GATTspeed finishes. On a newer-command lock, allow another minute for GATTspeed to disconnect.
 
 ### When GATTspeed connects
 
-GATTspeed connects to your lock only when it needs to do one of these things.
+GATTspeed connects when it needs to send a command or read the lock.
 
-- It sends a lock or unlock command when you ask, including from a dashboard or by voice. An automation can send either command, and the Home Assistant auto-lock can ask GATTspeed to lock the door. The Home Assistant auto-lock is GATTspeed's timer for locking after the [door contact](settings.md#door-contact-sensor) reports that the door has shut. If the first attempt fails, GATTspeed keeps the connection between [attempts to lock or unlock](using-the-lock.md).
-- If you've chosen a door contact for this lock, GATTspeed reads the lock's log when the door opens or closes. The contact is a separate sensor on the door. It provides the [door sensor feed](#door-sensor), one way Home Assistant hears about a change it didn't make.
-- When [a feed](#how-home-assistant-hears-changes-the-feeds) calls for a read, GATTspeed checks what changed or who used the lock.
-- When Home Assistant starts or you reload the entry, GATTspeed connects briefly to each lock to read its current state. This is called a status read. GATTspeed lets go as soon as it finishes.
+- You can send a lock or unlock command from a dashboard, by voice or through an automation.
+- The Home Assistant auto-lock starts a timer when your [door contact](settings.md#door-contact-sensor), a separate sensor on the door, reports that the door has shut. On an older-command lock, GATTspeed waits until the delay ends before connecting to send the lock command.
+- On a newer-command lock, GATTspeed reads the lock’s history when the [door sensor](#door-sensor) reports that the door has opened or closed. On an older-command lock, door movement alone never starts a read or a connection.
+- When [a feed](#how-home-assistant-hears-changes-the-feeds) calls for a read, GATTspeed checks what changed or who used the lock. A feed is how GATTspeed hears about a change it didn’t make.
+- When Home Assistant starts or you reload the entry, GATTspeed briefly connects to each lock to check its current state. This is called a status read. GATTspeed lets go as soon as it finishes.
 - GATTspeed also makes routine reads. The sections on newer-command locks and older-command locks below explain which reads your lock needs.
 
-If your lock drops the connection, for example because it goes out of range, GATTspeed waits until it needs the lock again. It then makes a fresh connection.
+On both lock families, GATTspeed keeps the connection between [attempts to unlock](using-the-lock.md). On a newer-command lock, it also reuses the connection for another attempt to lock if the next try falls within the minute described below. On an older-command lock, it lets go after each attempt to lock and reconnects for the next one.
+
+If the connection drops, for example because the lock goes out of range, GATTspeed waits until it needs the lock again before reconnecting.
 
 ### How long it stays connected
 
-After a command, or a read marked *Yes* in the table below, GATTspeed keeps the connection for **60 seconds**, or **30 seconds** on an older-command lock. If more work comes in during that time, GATTspeed uses the same connection. The minute starts again when that work ends, with the exceptions listed below. If nothing else needs the lock, GATTspeed lets go. Both times are fixed. Below, "the minute" means either.
+On an **older-command lock**, GATTspeed lets go as soon as it finishes a read or confirms a command. The lock stops broadcasting while GATTspeed is connected and starts again about half a second after GATTspeed lets go.
 
-While connected, GATTspeed sends a small keep-alive message every 8 seconds. The lock would otherwise drop a connection that stays quiet for about 10 seconds. These messages don't restart the minute.
+On a **newer-command lock**, GATTspeed keeps the connection for **60 seconds** after a command or a read marked *Yes* below. During that minute, GATTspeed can use the same connection again. If there’s no more work, it lets go when the minute ends. You can’t change this interval.
 
-Some reads also keep the connection open for the minute. For routine reads, GATTspeed lets go as soon as it finishes. If the minute is already running, a routine read leaves it running until its original end.
+Each time GATTspeed finishes a task marked *Yes*, the minute starts again. A routine read leaves the original end time unchanged. If GATTspeed connected just for the routine read, it lets go as soon as the read finishes.
 
-| What GATTspeed does | Does it keep the connection afterwards? |
+While connected, GATTspeed sends a small keep-alive message every 8 seconds. Otherwise the lock would drop the connection after about 10 seconds of silence. These messages don’t restart the minute.
+
+| What GATTspeed does | Does this start or restart the minute on a newer-command lock? |
 |---|---|
 | It sends a lock or unlock command and confirms the result. | Yes |
-| It makes a Home Assistant auto-lock attempt or any [later attempt to lock](using-the-lock.md#when-a-lock-does-not-succeed). | Yes |
+| It makes a Home Assistant auto-lock attempt or a [later attempt to lock](using-the-lock.md#when-a-lock-does-not-succeed). | Yes |
 | It reads the lock when the door opens or closes. | Yes |
-| It reads the lock for a person's name, after an [Apple Home broadcast](#apple-home-broadcast) or in response to another change. | Yes |
-| It reads the lock when Home Assistant starts or the entry reloads. | No |
-| It makes the daily status read or the daylight saving read on a newer-command lock. | No |
-| It checks the lock's notification settings. | No |
-| It watches for the lock's own timer (the hardware auto-lock) after an unlock, checks a lock with no door contact or checks for a jam. | No |
-| It makes the 6-minute read on a newer-command lock with [Cloud Notifications](#cloud-notifications). | No |
-| It reads an older-command lock after a missed [Bluetooth broadcast](#bluetooth-broadcast). | No |
-| It reads a newer-command lock at the end of the minute. | No |
+| It reads the lock for a person’s name, after an [Apple Home broadcast](#apple-home-broadcast) or in response to another change. | Yes |
+| It reads the lock when Home Assistant starts or you reload the entry. | No |
+| It makes the daily status read or the daylight saving read. | No |
+| It checks the lock’s notification settings. | No |
+| It checks whether the lock’s own timer (the hardware auto-lock) has locked the door again, checks a lock with no door contact or checks for a jam. | No |
+| It makes the 6-minute read for [Cloud Notifications](#cloud-notifications). | No |
+| It reads the lock at the end of the minute. | No |
 
-If your lock has no door contact, GATTspeed checks the lock every 30 seconds while it's already connected. It never connects just for this check.
+On an older-command lock, GATTspeed also lets go straight after it reads the history to catch up on a missed [Bluetooth broadcast](#bluetooth-broadcast).
+
+Without a door contact, GATTspeed checks the lock every 30 seconds while it’s already connected. It never connects just for this check. On an older-command lock, the connection usually ends before the first check is due.
 
 The **Link** diagnostic sensor shows *on* while GATTspeed has a Bluetooth connection to the lock. It normally shows *off* between connections, and *off* is not a fault. The lock entity stays available while disconnected, and GATTspeed connects when you send a command. Link itself is always available, even when GATTspeed can't reach the lock. It tells you only whether GATTspeed is connected. It doesn't measure signal strength or range.
 
@@ -64,8 +70,6 @@ GATTspeed chooses the radio for you; there is no radio setting. For each lock, i
 If your lock is hard to reach, place an ESPHome Bluetooth proxy near it. Even a proxy that can only listen helps GATTspeed time its connection requests through other radios.
 
 A proxy running **ESPHome 2026.10.0 or later** stops trying to connect as soon as GATTspeed tells it to stop. Older proxies still work. GATTspeed lets each attempt on an older proxy finish by itself because repeated requests to stop can jam an older board. The Bluetooth library allows up to about 20 seconds for the attempt. Other radios can keep trying while GATTspeed waits to use that proxy again.
-
-GATTspeed needs [Home Assistant 2026.10 or later](user-guide.md#what-you-need) to hear the timing of each signal. On an older version, the Home Assistant log shows one warning ("Home Assistant's Bluetooth gave no per-advertisement callback ..."). Three things then stop working. GATTspeed can't use an [older-command lock's Bluetooth broadcast feed](#how-home-assistant-hears-changes-the-feeds), make the extra lock try that comes "when Home Assistant hears the lock again" (the timed tries still run), or pass a connection attempt from one radio to the next. [Using the lock](using-the-lock.md) and [the lock's settings](settings.md) explain those retries.
 
 While GATTspeed tries to connect for a command, your lock entity shows **Locking…** or **Unlocking…**. GATTspeed waits up to 60 seconds for a connection and starts a fresh attempt one second after each failure. If time runs out, GATTspeed hasn't sent the command. It keeps trying to lock, or tells you if it couldn't unlock. See [what happens after a failed command](using-the-lock.md).
 
@@ -140,16 +144,16 @@ The **Vision Elite** is the exception. Its commands carry the current time, as o
 
 Older-command locks have no daily status read. GATTspeed already reads the status on almost every connection to get the one-time value for a command or a log read. Each status read sets the lock's clock to Home Assistant's local time. At a daylight saving change, GATTspeed reads the status only if it's already connected. Otherwise the next connection's status read sets the new hour.
 
-An older-command lock sends its whole log in one reply, covering about the last 50 records. A record identifies the slot used for a PIN, fingerprint, eBadge or RFID card. GATTspeed looks up the label for that slot on your Lockly account so you can see its name. [The lock's settings](settings.md#sync-names-from-the-lockly-app) explains how to sync those labels.
+An older-command lock sends its whole log in one reply, covering about the last 50 records. A record identifies the slot used for a PIN, fingerprint, eBadge or RFID card. GATTspeed shows the name you typed for that slot or the label it read from Lockly. You can enter or import those labels in [**Logbook**](settings.md#logbook).
 
-An older-command lock can use two [feeds](#how-home-assistant-hears-changes-the-feeds), the **door sensor** and the lock's own **Bluetooth broadcast**. This family has neither Cloud Notifications nor Apple Home.
+Your lock’s **Bluetooth broadcast** carries the bolt position and the latest activity record. Choosing a **door sensor** also counts when GATTspeed checks whether your lock has a [feed](#how-home-assistant-hears-changes-the-feeds) for the Logbook and automations. This family has neither Cloud Notifications nor Apple Home.
 
 About twice a second, the lock sends a short Bluetooth signal with the bolt position and its newest record, including the record number, who used the lock and how. GATTspeed listens through Home Assistant's radios without connecting. You don't have to set anything up. The first time GATTspeed hears a readable record after startup, it begins using the broadcast as a feed.
 
 When someone uses a key, a PIN code, a fingerprint or the touch screen at the door, the lock sends two messages a few seconds apart.
 
 1. The first message has the new bolt position but still carries the previous record. You see the new state straight away. If it shows *Locked*, there's nothing on screen to tell you that the state still needs confirmation. Until GATTspeed reads the lock, the Home Assistant auto-lock and the [retries after a lock command](using-the-lock.md#when-a-lock-does-not-succeed) don't count the door as locked when deciding whether to send a lock command. There's no automation event or Logbook entry yet.
-2. The second message carries the new record, so GATTspeed knows who used the lock and how. You get the automation event and the Logbook entry. The Logbook entry shows the time GATTspeed heard the first message.
+2. The second message carries the new record, so GATTspeed knows who used the lock and how. You get the automation event. If the Logbook is on, you also get a Logbook entry showing the time GATTspeed heard the first message.
 
 For a Bluetooth command from GATTspeed, the Lockly app, a hub or an eBadge, the lock sends one message with the record. For GATTspeed's own command this usually adds nothing because GATTspeed has already read that record to confirm the command.
 
@@ -157,12 +161,12 @@ If a record number is missing, or the first record after startup differs from th
 
 You can see [how long the messages take to arrive](#older-command-locks-1) below.
 
-GATTspeed can use the broadcast on any lock that sends a readable record. If the signal carries no record, only the door sensor and the reads it starts tell GATTspeed about changes.
+GATTspeed can use the broadcast on any lock that sends a readable record. If the signal carries no record, GATTspeed has to read the lock’s history to find out who used it and how. Opening or closing the door won’t start that read.
 
 **Lockly Secure Link hubs.** If you have a Secure Plus, Model 7S, Model 6S or Access Touch Pro, you can use a Lockly Secure Link WiFi Hub or Secure Link with Matter Support to reach it over Wi-Fi from the Lockly app. GATTspeed communicates directly with the lock and never uses the hub or its notifications. Keep your Lockly app: firmware updates and Lockly's own features come through it. If you have a hub, keep it too: the Lockly app uses it to reach the lock when you are away from home.
 
 - When you send a command through the hub from the Lockly app, the hub takes the lock's Bluetooth connection. GATTspeed can't connect or hear the lock's broadcast during that time. The hub holds the connection for about 20 seconds per command. If you send a command from Home Assistant then, GATTspeed keeps trying within the command's 60 seconds.
-- While GATTspeed is connected, the hub has to wait, so its phone notification for an unlock comes only after GATTspeed lets go. If the lock is unlocked and then locked by hand in that time, the hub may never send a notification. GATTspeed keeps the lock for at most 60 seconds after its work, 30 seconds on an older-command lock.
+- The hub has to wait for GATTspeed to let go before it can send an unlock notification to your phone. If you unlock and then lock again by hand while the hub is waiting, you may never get the notification. GATTspeed lets go of an older-command lock as soon as it finishes. Only a newer-command lock can stay connected for up to 60 seconds afterwards.
 - A lock paired to a Secure Link WiFi Hub or Secure Link with Matter Support works with GATTspeed for setup, lock and unlock.
 
 The Vision Zeno and Vision Elite have their own camera hub, which doesn't use the lock's Bluetooth connection.
@@ -171,48 +175,54 @@ The Vision Zeno and Vision Elite have their own camera hub, which doesn't use th
 
 When you lock or unlock the door from Home Assistant, GATTspeed knows the result as soon as the [lock answers the command](using-the-lock.md). GATTspeed needs another way to hear about a local operation at the door, such as using a key, PIN code or fingerprint. It also needs one for a remote operation such as sending a command from the Lockly app. The same goes for the lock's own hardware auto-lock.
 
-A **feed** tells Home Assistant about a change it didn't make. Which of the four feeds you can use depends on your lock.
+A **feed** tells Home Assistant about a change it didn’t make. The **Basic feed** in the lock’s settings covers commands from Home Assistant itself. The table shows how GATTspeed learns about other changes and where a door sensor can help.
 
 | Feed | Newer-command locks | Older-command locks | What you set up |
 |---|---|---|---|
-| **Door sensor** | Yes | Yes | Choose your door contact in [the lock's settings](settings.md). |
+| **Door sensor** | Door movement prompts GATTspeed to read the lock. | The contact lets you use the Home Assistant auto-lock. Lock updates come from the Bluetooth broadcast. | Choose your door contact in [the lock’s settings](settings.md). |
 | **Apple Home broadcast** | The Visage Zeno, Secure Pro Zeno, PIN Genie Pro Zeno and Vision Zeno send it while paired to Apple Home. | No | GATTspeed follows what the lock announces automatically. |
-| **Cloud Notifications** | The lock needs its own Wi-Fi set up in the Lockly app. | No | Cloud Notifications are on by default. You can turn them off in [the lock's settings](settings.md). |
+| **Cloud Notifications** | The lock needs its own Wi-Fi set up in the Lockly app. | No | Open [**Cloud feed**](settings.md#cloud-notifications) and turn on **Receive cloud updates**. It’s off by default. |
 | **Bluetooth broadcast** | No (the Visage Zeno's signal carries no record) | Yes | No setup is needed. |
+
+The descriptions on this page assume you've left [**Enable Logbook**](settings.md#logbook) on. Turning it off stops new Logbook entries for this lock. Its automation events and phone notifications still use the same feeds and filters.
 
 Even if several feeds hear the same change, you get one automation event. The first feed to hear the change sends the event, and the others confirm it. The Logbook entry always comes from the lock's own record of the change. GATTspeed can read that record from the log or hear it in the Bluetooth broadcast. That's why you may see the Logbook entry later than the event.
 
-If your lock has no feed, it has no Logbook and sends no `lockly_gattspeed_event`. GATTspeed would read the history too rarely to keep up. The lock entity still updates when GATTspeed reads the lock during its own commands, while it's connected and, on newer-command locks, once a day.
+If your lock has no feed, GATTspeed writes no new Logbook entries and sends no `lockly_gattspeed_event`. GATTspeed would read the history too rarely to keep up. The lock entity still updates when GATTspeed reads the lock during its own commands, while it's connected and, on newer-command locks, once a day.
 
 GATTspeed counts the lock as having a feed as soon as any of the following happens.
 
-- You choose a door contact for the lock.
+- You choose a door contact. This counts on both families, even though GATTspeed reads the history in response to door movement only on newer-command locks.
 - The lock reports that it's paired to Apple Home.
-- GATTspeed hears a lock status push that changes the bolt position shown. It remembers this across a restart.
+- The cloud feed is running and GATTspeed has received a lock status push that changed the bolt position shown in Home Assistant. GATTspeed remembers that report across restarts.
 - GATTspeed hears one readable Bluetooth broadcast record after Home Assistant starts.
 
-See [the Logbook sensor](using-the-lock.md#the-logbook-sensor) and [the automation event `lockly_gattspeed_event`](automations.md#the-event-lockly_gattspeed_event) for what each shows.
+See [the Logbook sensor](using-the-lock.md#the-logbook-sensor) and [Lockly Dispatch Automation](automations.md) for how to use these updates. You can also [listen for the event on Home Assistant’s event bus](automations.md#the-event-lockly_gattspeed_event).
 
-For Cloud Notifications to count as the Logbook's source, **Receive this lock's cloud notifications** must also be on. GATTspeed needs both that setting and a lock status push it has heard.
+To use Cloud Notifications, turn on **Receive cloud updates** under [**Cloud feed**](settings.md#cloud-notifications).
 
 ### Door sensor
 
-If you have a door or window contact fitted to this door and already in Home Assistant, choose it under **Door contact sensor** in [the lock's settings](settings.md). This feed works with both lock families.
+If you have a door or window contact fitted to this door and it’s already in Home Assistant, choose it under **Door sensor** in [the lock’s settings](settings.md). The contact tells GATTspeed whether the door is open or shut. The lock itself can’t reliably tell you that.
 
-The lock can't tell when someone opens the door by hand. The contact can, so GATTspeed uses the movement of the door as a sure sign that someone has used the lock.
+On either lock family, choosing a contact lets you use the Home Assistant auto-lock and qualifies the lock for the Logbook and automation events. GATTspeed stops its 30-second status checks and watches for the [hardware auto-lock](settings.md#the-hardware-auto-lock) to lock the door again after an unlock. Other scheduled reads, such as the daily status read on a newer-command lock, continue as usual.
 
-1. When the door opens, GATTspeed reads the lock's history. It connects if it needs to. On an older-command lock, it first reads the status if it hasn't already done so on this connection.
-2. When the door closes, GATTspeed reads the history again straight away unless the read from opening the door is still running. If the Home Assistant auto-lock is waiting to lock, its command and the check afterwards count as the read for the door closing.
+**On an older-command lock**, GATTspeed gets the lock state and activity record from the Bluetooth broadcast. It uses the record for the automation event, the Logbook entry and any phone notifications you’ve set up. Opening or closing the door alone never makes GATTspeed connect to the lock or read it, even with the Home Assistant auto-lock on.
 
-With a door contact, GATTspeed stops its 30-second status reads: the contact tells it when to read. Its other scheduled reads, such as the daily status read, still run.
+If you use the Home Assistant auto-lock, the delay starts when the contact reports that the door has shut. GATTspeed waits until the delay ends before it connects. On a Secure Plus Deadbolt, a new Bluetooth connection adds about 2 seconds to the delay. The median was 2.1 seconds and the 10th to 90th percentile range was 1.0 to 6.7 seconds.
 
-With a door contact set, GATTspeed also watches for the lock's own [hardware auto-lock](settings.md#the-hardware-auto-lock) to lock the door again after an unlock.
+Suppose you unlock by hand and GATTspeed misses the broadcast. Home Assistant might still show **Locked**. A **Locked** reading more than 5 seconds old won’t cause GATTspeed to skip the Home Assistant auto-lock. On locks that require a status read before a command, GATTspeed checks the bolt again when it connects. If the bolt is already locked, it lets go.
 
-GATTspeed starts a read in response to the door contact at most once every 2 seconds.
+After sending the lock command, GATTspeed requests the lock’s full activity log over Bluetooth to confirm the result, then lets go. If the missed unlock is still in the log and the Logbook is enabled, GATTspeed can add that entry too.
 
-The contact itself tells you only whether the door is open or closed. The read it starts gives you the lock state, and the event and Logbook entry tell you who used the lock and how, for example "Mary unlocked by PIN pad". The read also brings a phone notification to each phone in the [Paddock](settings.md#phone-notifications-the-paddock) whose rules it passes.
+**On a newer-command lock**, the contact tells GATTspeed when to read the lock’s history. GATTspeed starts at most one door sensor read every 2 seconds.
 
-What you see from this feed depends on whether the door moves and whether GATTspeed can read the lock.
+1. When the door opens, GATTspeed connects if necessary and reads the history.
+2. When the door closes, GATTspeed reads the history again straight away unless the opening read is still running. If the Home Assistant auto-lock is waiting to lock, its command and the check afterwards take the place of a separate read when the door closes.
+
+The read gives you the lock state. When GATTspeed finds a new record, the event and Logbook entry tell you how the lock was used and who used it, if known. For example, you might see “Mary unlocked by PIN pad”. GATTspeed also sends a notification to each phone in the [Paddock](settings.md#phone-notifications-the-paddock) whose rules match.
+
+What you see from the door sensor feed on a newer-command lock depends on whether the door moves and whether GATTspeed can read the lock.
 
 - If the door stays shut, you can turn the key from outside after closing it or press the lock button on the touch screen without the contact hearing anything. GATTspeed hears about the change the next time the door moves or it sends a command. A newer-command lock's daily status read also corrects the state. Another feed can pick up the change sooner if your lock has one.
 - If the door moves while GATTspeed is already working with the lock, for example to confirm its own command, that work reads the lock. GATTspeed skips the second read.
@@ -223,21 +233,21 @@ What you see from this feed depends on whether the door moves and whether GATTsp
 
 When paired to Apple Home, a Visage Zeno, Secure Pro Zeno, PIN Genie Pro Zeno or Vision Zeno announces every bolt change over Bluetooth so Apple Home can hear it. All four are newer-command locks. GATTspeed hears those announcements too. The feed needs no setup and works only while the lock reports that it's paired. You can see which pairing GATTspeed found on the **Apple Home** page in [the lock's settings](settings.md#apple-home).
 
-Each time the bolt moves, the lock sends a short series of announcements. GATTspeed can hear the announcements but can't read their contents, and they don't say which way the bolt moved.
+Each time the bolt moves, the lock sends a short series of encrypted Bluetooth broadcasts. GATTspeed can detect them through Home Assistant’s Bluetooth adapters and proxies. It predicts the new lock state without decrypting the message. When you pair directly with Home Assistant, the **HomeKit Device** integration can separately read the encrypted state.
 
-1. When GATTspeed hears a new series, it changes the state shown in Home Assistant straight away. Locked becomes unlocked, or unlocked becomes locked. It skips this change if the lock status push for the same movement has already arrived or the announcement is for GATTspeed's own command.
+1. If the last known state was **Locked**, GATTspeed shows **Unlocked** as soon as it detects the new broadcast, and vice versa. This prediction is called an optimistic update. GATTspeed skips it for its own commands and when a lock status push has already reported the change.
 2. The new state still needs a read to confirm or correct it. If no read has done that within 60 seconds, GATTspeed requests one. It tries up to three times, a minute apart.
 
 Where you paired the lock determines when GATTspeed can read its history.
 
-- If you paired the lock through HomeKit Device on this Home Assistant installation, there is no hub to wait for. It waits up to one second for the lock status push of the same change. If the push doesn't arrive, or if the new state still needs confirmation, GATTspeed reads the history.
+- If you paired the lock through HomeKit Device on this Home Assistant installation, there is no hub to wait for. GATTspeed waits up to one second for the lock status push of the same change. If the push doesn't arrive, or if the new state still needs confirmation, GATTspeed reads the history.
 - If you paired the lock to an Apple TV or HomePod, the hub reads the lock after each change. The lock takes [one Bluetooth connection at a time](#how-your-lock-works-with-home-assistant), so GATTspeed lets go at once. It waits until the lock has been quiet for 4 seconds and its broadcast shows it has counted the change, up to a total of 15 seconds. Then it reads the history. If it was connected before the announcement, it connects again.
 
 The regular Apple Home broadcast also includes a change counter. If GATTspeed misses the announcements, it starts a read when it hears that the counter has advanced.
 
 You see the new lock state immediately, before it's confirmed. The read that follows brings the event, the Logbook entry and the phone notification. If Cloud Notifications are on, the lock status push usually sends the event first. The Logbook entry then comes from a later read, as described under Cloud Notifications below.
 
-If you use an Apple Home hub, the Home Assistant auto-lock and the Logbook entry can be late because GATTspeed waits for the hub before reading the lock. You'll see this mentioned in the lock's settings. Pairing the lock through HomeKit Device in Home Assistant avoids that wait.
+An Apple Home hub can delay GATTspeed commands, including the Home Assistant auto-lock, and the read that supplies the Logbook entry. Pairing directly with Home Assistant’s **HomeKit Device** integration avoids that wait. If you use **Apple Home Key**, keep the hub pairing.
 
 Older-command locks have no Apple Home broadcast. On locks that do, if three reads in a row prompted by the change counter find nothing new, GATTspeed stops using the counter to start reads for 30 minutes.
 
@@ -245,11 +255,7 @@ Older-command locks have no Apple Home broadcast. On locks that do, if three rea
 
 When a newer-command lock has its own Wi-Fi, it tells Lockly's servers each time it locks or unlocks. With **Cloud Notifications** on, GATTspeed listens as another device on your account and hears what the Lockly app on your phone hears. This feed is optional and only listens. Locking and unlocking never go through Lockly's servers.
 
-GATTspeed listens for Cloud Notifications only when all three conditions are met.
-
-- You've set up the lock's own Wi-Fi in the Lockly app. Without it, the lock's settings have no **Cloud Notifications** entry.
-- Your Lockly sign-in is saved with the lock.
-- **Receive this lock's cloud notifications** is turned on in the lock's settings. It's on by default. If you change it, the change takes effect as soon as you save, without a restart.
+GATTspeed needs the lock’s own Wi-Fi, **Receive cloud updates** turned on under [**Cloud feed**](settings.md#cloud-notifications) and a working Lockly session. You can leave **Remember my Lockly sign-in** off. [Account settings](settings.md#account-settings) explains when you’ll need to sign in again. Changes take effect as soon as you save, without a restart.
 
 GATTspeed listens for two messages from Lockly for each change.
 
@@ -264,9 +270,9 @@ If someone uses the PIN pad, a fingerprint, Face ID, an RFID card, an eBadge, Al
 - If a phone in the Paddock wants notifications for that method on this lock, Dispatch can wait until the read finishes before sending them, up to 30 seconds.
 - Sometimes Lockly's notification comes first. If the lock status push hasn't arrived half a second later, GATTspeed reads the change itself from the history, but only if the notification names someone other than the admin, the state shown differs from the one in the notification and GATTspeed has no command in progress.
 
-Events for a key, the thumbturn, the touchscreen or the Lockly app never wait for a name. Events for an automatic lock also go out straight away. A plain lock or unlock sent by the Lockly app appears under the account admin's name if GATTspeed didn't send it. Other Lockly app actions send an event without a name. "The admin" in Lockly's notification means the account owner. GATTspeed matches other names against [the names synced from the Lockly app](settings.md#sync-names-from-the-lockly-app).
+Events for a key, the thumbturn, the touchscreen or the Lockly app never wait for a name. Events for an automatic lock also go out straight away. For a lock or unlock sent from the Lockly app, GATTspeed shows the name of the person listed as **Admin** for that lock. That’s who “The admin” means in a Lockly notification, even if you signed in to GATTspeed as a **Sub Admin**. Other actions from the Lockly app send an event without a name. GATTspeed matches other names against the names it read from Lockly. If it finds the slot, it can show the [name you typed in **Logbook**](settings.md#logbook).
 
-The Logbook entry always comes from the lock's own history. Neither message from Lockly supplies it. GATTspeed reads the record the next time it reads the lock: when the door opens, after its next command, just before it lets go if it's still connected, or when it reads for a person's name.
+The Logbook entry comes from the lock’s own activity log. Neither cloud message supplies the record. GATTspeed can read it when a door sensor reports that the door opened, after sending a command, when it looks up a name or just before it disconnects.
 
 If the record still hasn't been read 6 minutes after the lock status push, GATTspeed connects once, reads the history and lets go at once. That read doesn't send a second event. A read for a person's name keeps the connection for [the usual 60 seconds](#how-long-it-stays-connected) afterwards.
 
@@ -298,7 +304,7 @@ The broadcast has no timestamp. GATTspeed dates the Logbook entry from the time 
 
 GATTspeed checks the history if it hears a skipped record number, the first record after a restart, when it is not the last one GATTspeed already knows, or a record it can't place. You see the bolt position from the message immediately. GATTspeed then connects, reads the history once and lets go.
 
-If GATTspeed misses a message, it finds out when it hears the next one. It never reads the lock on a timer to look for missed messages. The lock itself sets the broadcast timing, so GATTspeed can't shorten the delay shown below.
+GATTspeed can discover a missed record from the next broadcast or the next time it reads the lock’s activity log, for example after the Home Assistant auto-lock sends a command. It doesn’t run a timer to look for missed broadcasts. The lock sets the broadcast timing, so GATTspeed can’t shorten the delay shown below.
 
 If a history read ever disagrees with the broadcast, GATTspeed uses the lock's history and stops using the broadcast until the next restart. You won't see a notice.
 
@@ -332,14 +338,13 @@ When the lock is paired to this Home Assistant installation, GATTspeed waits 0.0
 
 #### Older-command locks
 
-These timings are for a Secure Plus Deadbolt. For the door sensor rows, the clock starts when the door opens.
+These timings are for a Secure Plus Deadbolt. The times start when the lock records the activity. Opening or closing the door doesn’t start a separate read.
 
 | Feed and action | Lock state | Event | Logbook entry | Phone notification |
 |---|---|---|---|---|
 | Bluetooth broadcast, key, PIN code, fingerprint, touch screen or hardware auto-lock | The unconfirmed state appears in 5.7 to 9.4 seconds (median 7.5 seconds). | 10.1 to 18.5 seconds (median 12.7 seconds) | With the event | GATTspeed sends it in 10.6 to 18.3 seconds (median 13.6 seconds). |
 | Bluetooth broadcast, command from an eBadge or the Lockly app that GATTspeed didn't send | Everything arrives together at about 4.4 seconds. | With the state | With the state | With the event |
-| Door sensor, door opens while GATTspeed is disconnected | The read comes 2.5 to 4.1 seconds after opening (median 3.3 seconds). | At the same read | When the broadcast hasn't already brought the Logbook entry, it appears 2.7 to 4.4 seconds after opening (median 3.3 seconds). | With the event |
-| Door sensor, door opens while GATTspeed is connected | The read comes about 0.8 seconds after opening. | At the same read | At the same read | With the event |
+| Door sensor, door opens or closes | Door movement alone starts no connection or read. The Bluetooth broadcast supplies the lock state. | GATTspeed sends the event when it hears the activity record. | The entry appears with the event. | GATTspeed sends the notification with the event. |
 
 The two messages from the older-command lock come 2.5 to 6.1 seconds apart (median 5.4 seconds). Almost all of the delay comes from the lock's broadcast. GATTspeed sends the event and adds the Logbook entry as soon as it hears the record.
 

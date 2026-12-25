@@ -20,9 +20,9 @@ when its contents did not change
 (`async_register_advertisement_callback`, habluetooth 7.1 and later). The
 heartbeat subscribes once for the lock's address; each call is one copy: the
 radio, the moment Home Assistant received it, its signal. Nothing is polled.
-Where the library has no such call (Home Assistant before 2026.10), or
-Bluetooth is not set up, the heartbeat does not start: one `beat_source`
-record with `source` `none` and one warning in the Home Assistant log say so.
+Where Bluetooth will not register the call (the Bluetooth integration not set
+up), the heartbeat does not start: one `beat_source` record with `source`
+`none` and one warning in the Home Assistant log say so.
 
 **One packet, counted once, at its first copy.** The clock matches each copy,
 less its radio's learned delay, to the nearest beat of the lock's measured
@@ -399,9 +399,9 @@ class Heartbeat(SidecarAnswersMixin, GuessMixin):
     # -- running it ----------------------------------------------------------
 
     def start(self) -> None:
-        """Subscribe to the lock's copies. With no per-advertisement callback
-        to register (Home Assistant before 2026.10, or Bluetooth not set up)
-        the heartbeat does not start: one `beat_source` with `source` `none`
+        """Subscribe to the lock's copies. When Bluetooth will not register
+        the per-advertisement callback (the integration not set up) the
+        heartbeat does not start: one `beat_source` with `source` `none`
         and one warning, and `running` stays False; a later call asks again,
         and says so again if there is still none. Once started, twice is
         once. It never raises (setup must not fail for it)."""
@@ -409,18 +409,16 @@ class Heartbeat(SidecarAnswersMixin, GuessMixin):
             return
         now = bluetooth.MONOTONIC_TIME()
         self._record_at = now
-        unsubscribe = None
         try:
-            register = getattr(habluetooth.get_manager(), "async_register_advertisement_callback", None)
-            if callable(register):
-                unsubscribe = register(self._on_advert, self.address)
-        except Exception:  # noqa: BLE001 - no manager, or no such call
-            _LOGGER.debug("No per-advertisement callback for the heartbeat", exc_info=True)
+            unsubscribe = habluetooth.get_manager().async_register_advertisement_callback(
+                self._on_advert, self.address)
+        except Exception:  # noqa: BLE001 - no manager: Bluetooth not set up
+            _LOGGER.debug("Bluetooth would not register the heartbeat's callback", exc_info=True)
             unsubscribe = None
         if unsubscribe is None:
             _LOGGER.warning(
-                "Home Assistant's Bluetooth gave no per-advertisement callback; the lock's "
-                "heartbeat needs Home Assistant 2026.10 or later, with Bluetooth set up")
+                "The lock's heartbeat did not start: Home Assistant's Bluetooth would not "
+                "register it (is the Bluetooth integration set up?)")
             self._logs("beat_source", source="none", library=getattr(habluetooth, "__version__", None))
             return
         self.source = "callback"

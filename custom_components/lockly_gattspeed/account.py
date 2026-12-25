@@ -1,4 +1,8 @@
-"""The stored Lockly login: the account email and the password's SHA-256 hex.
+"""Lockly account identity, lock facts and legacy entry credential handling.
+
+The account store in `account_signin` owns current sign-ins and session state.
+The entry helpers below also handle earlier configurations whose login was
+stored alongside each lock.
 
 The app keeps exactly this pair and re-sends it to `login` whenever its 24-hour
 token expires (`TokenRenewInterceptor.getNewToken`). There is no refresh
@@ -17,7 +21,8 @@ shared in storage. What is shared is what the entries are told:
 * `async_share_login` -- a sign-in with a new pair succeeded for one lock. The
   pair is written to every lock that held the old one (or had lost its hash),
   and the account's issue is cleared once no lock is left without a hash.
-* `async_store_login` -- the Names step's typed sign-in; the same sharing.
+* `async_store_login` -- the typed sign-in of a names sync on a lock's Logbook
+  page; the same sharing.
 * setup and removal re-settle the issue (`async_settle_accounts`,
   `async_forget_entry`).
 
@@ -70,8 +75,15 @@ ACCOUNT_ISSUE_PREFIX = f"{LOGIN_REJECTED_ISSUE}_account_"
 `account_key`. The earlier per-lock ids were `login_rejected_<entry_id>`."""
 
 
-def stored_login(entry: Any) -> tuple[str, str] | None:
+def stored_login(entry: Any, hass: HomeAssistant | None = None) -> tuple[str, str] | None:
     """(email, password hash) when the entry holds both, else None."""
+    if hass is not None:
+        from .account_signin import account_storage_pending, active_accounts
+
+        if account_storage_pending(hass):
+            return None
+        if (manager := active_accounts(hass)) is not None and (key := manager.key_for(entry)):
+            return manager.login(key)
     email = entry.data.get(CONF_EMAIL)
     password_hash = entry.data.get(CONF_PASSWORD_HASH)
     if email and password_hash:
@@ -246,7 +258,7 @@ def async_share_login(
 @callback
 def async_store_login(hass: HomeAssistant, entry: Any, email: str,
                       password_hash: str) -> int:
-    """Keep a pair that just signed in (the Names step's typed one), tell the
+    """Keep a pair that just signed in (a names sync's typed one), tell the
     account's other locks, and settle the issue. Returns siblings updated."""
     old = (entry.data.get(CONF_EMAIL), entry.data.get(CONF_PASSWORD_HASH))
     return async_share_login(hass, entry, old, email, password_hash)
@@ -263,6 +275,14 @@ def async_settle_accounts(hass: HomeAssistant, entry: Any) -> bool:
     refused lock is disabled and will never set up. Returns whether `entry`
     holds a stored login.
     """
+    from .account_signin import account_storage_pending, active_accounts
+
+    if (manager := active_accounts(hass)) is not None:
+        if key := manager.key_for(entry):
+            manager.refresh_issue(key)
+        return stored_login(entry, hass) is not None
+    if account_storage_pending(hass):
+        return False
     locks = _locks(hass, entry)
     live = {issue_id(e) for lock in locks if (e := lock.data.get(CONF_EMAIL))}
     registry = ir.async_get(hass)

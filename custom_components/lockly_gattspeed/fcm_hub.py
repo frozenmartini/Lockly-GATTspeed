@@ -52,6 +52,7 @@ from homeassistant.helpers.storage import Store
 
 from . import fcm_register, fcm_sentence
 from .account import _locks, _same_account, account_key, stored_login
+from .account_signin import active_accounts
 from .cloud import CloudTokenExpired
 from .const import CONF_APP_NAME, CONF_NAME_SHARED, DOMAIN
 from .fcm_client import Credentials, FcmSupervisor
@@ -68,6 +69,12 @@ STORE_VERSION = 1
 
 SEEN_PUSHES = 200
 """How many `pushId`s are remembered, in memory, to drop a redelivered push."""
+
+MAX_PUSH_AGE_S = 60
+"""A push whose own time stamp is older than this when it arrives is not
+announced (rework #114). Google delivers what Lockly sent while the listener
+was stopped, minutes or hours late, and announcing it says something is
+happening now. A normal push arrives in a fraction of a second."""
 
 RAW_TEXT_MAX = 300
 """The most characters of a push's title or body that `fcm_raw` writes."""
@@ -224,9 +231,20 @@ class FcmHub:
             self._seen[push_id] = None
             while len(self._seen) > SEEN_PUSHES:
                 del self._seen[next(iter(self._seen))]
+        # Too old to announce (rework #114): the push server's own stamp says
+        # it was sent long before it reached us. A missing stamp, or one ahead
+        # of our clock, is not judged here.
+        if stamp is not None:
+            age_ms = round(_wall() * 1000 - stamp)
+            if age_ms > MAX_PUSH_AGE_S * 1000:
+                if first is not None:
+                    first.logs("fcm_dropped", reason="too_old", age_ms=age_ms)
+                return
         # Which lock: the names of every loaded lock of the account, served or not.
+        manager = active_accounts(self.hass)
         loaded = [entry for entry in _locks(self.hass)
-                  if _same_account(entry, self.key)
+                  if (manager.key_for(entry) == self.key if manager is not None
+                      else _same_account(entry, self.key))
                   and getattr(getattr(entry, "runtime_data", None), "link", None) is not None]
         named = [(entry, entry.data.get(CONF_APP_NAME)) for entry in loaded]
         named = [(entry, name) for entry, name in named if isinstance(name, str) and name]
@@ -504,8 +522,11 @@ def _served(hass: HomeAssistant, entry: Any) -> tuple[FcmHub, Member, str] | Non
     """The hub, the member and the device id the notice's fix works with, or
     None when this lock is not served (no sign-in, no hub, nothing stored,
     not registered with Lockly, not a member or no channel)."""
-    login = stored_login(entry)
-    hub = _hub_of_account(hass, login[0] if login else None)
+    manager = active_accounts(hass)
+    key = manager.key_for(entry) if manager is not None else None
+    login = stored_login(entry, hass)
+    email = manager.email(key) if key else login[0] if login else None
+    hub = _hub_of_account(hass, email)
     if hub is None or not _registered(hub.stored):
         return None
     member = hub._member_of(entry.entry_id)
@@ -640,10 +661,14 @@ class _StoredToken:
         return await call(self._token)
 
 
-async def _stored_token(hass: HomeAssistant, email: str) -> str | None:
+async def _stored_token(hass: HomeAssistant, key: str) -> str | None:
     """The account's token from its token store, or None."""
+    manager = active_accounts(hass)
+    if manager is not None and key in manager.records:
+        session = manager.session(key)
+        return session["token"] if session else None
     stored = await Store(hass, STORAGE_VERSION,
-                         account_storage_key(account_key(email))).async_load()
+                         account_storage_key(key)).async_load()
     token = stored.get("token") if isinstance(stored, dict) else None
     return token if isinstance(token, str) and token else None
 
@@ -655,8 +680,10 @@ def _warn_failed(event: str, **fields: Any) -> None:
                         fields.get("error"))
 
 
-async def async_forget(hass: HomeAssistant, email: str, entry_id: str, channel: str | None,
-                       tokens: Any | None, logs: Callable[..., None] | None) -> None:
+async def async_forget(
+    hass: HomeAssistant, email: str | None, entry_id: str, channel: str | None,
+    tokens: Any | None, logs: Callable[..., None] | None, *, key: str | None = None,
+) -> None:
     """Forget a lock on its account's device: when the store records its
     channel, one REMOVE, and the record goes whatever the answer; then, with
     no channel recorded any more, the device's registration is deleted and
@@ -667,7 +694,10 @@ async def async_forget(hass: HomeAssistant, email: str, entry_id: str, channel: 
     or missing sign-in nothing more is sent. Never raises but
     `CancelledError`."""
     try:
-        key = account_key(email)
+        if key is None:
+            if not email:
+                return
+            key = account_key(email)
         # With no hub, an empty one holds the account's lock, so a join
         # meanwhile waits for the forget and then makes its own hub.
         while True:
@@ -676,7 +706,7 @@ async def async_forget(hass: HomeAssistant, email: str, entry_id: str, channel: 
                 if HUBS.get(key) is not hub:
                     continue      # dropped while this forget waited
                 try:
-                    await _async_forget(hass, hub, key, email, entry_id, channel,
+                    await _async_forget(hass, hub, key, entry_id, channel,
                                         tokens, logs)
                 finally:
                     if not hub.members and HUBS.get(key) is hub:
@@ -686,7 +716,7 @@ async def async_forget(hass: HomeAssistant, email: str, entry_id: str, channel: 
         _LOGGER.warning("Cloud Notifications not forgotten: %s", type(err).__name__)
 
 
-async def _async_forget(hass: HomeAssistant, hub: FcmHub | None, key: str, email: str,
+async def _async_forget(hass: HomeAssistant, hub: FcmHub | None, key: str,
                         entry_id: str, channel: str | None, tokens: Any | None,
                         logs: Callable[..., None] | None) -> None:
     if hub is not None and hub.stored is not None:
@@ -704,7 +734,7 @@ async def _async_forget(hass: HomeAssistant, hub: FcmHub | None, key: str, email
         logs = hub.first().logs
     write = logs if logs is not None else _warn_failed
     session = _session(hass)
-    front = tokens if tokens is not None else _StoredToken(await _stored_token(hass, email))
+    front = tokens if tokens is not None else _StoredToken(await _stored_token(hass, key))
     ended = False
     channels = list(stored.get("channels") or [])
     if entry_id in channels:
@@ -735,15 +765,18 @@ async def _async_forget(hass: HomeAssistant, hub: FcmHub | None, key: str, email
         hub.stored = {}
 
 
-async def async_forget_left(hass: HomeAssistant, entry_id: str, old_email: str | None,
-                            channel: str | None) -> None:
+async def async_forget_left(
+    hass: HomeAssistant, entry_id: str, old_email: str | None, channel: str | None, *,
+    token: str | None = None, key: str | None = None,
+) -> None:
     """Forget a lock on the account a sign-in moved it from, signed with that
     account's token as stored: no renewal and no sign-in. Never stops the
     sign-in."""
-    if not old_email:
+    if not (old_email or key):
         return
     try:
-        await async_forget(hass, old_email, entry_id, channel, None,
-                           account_logs(hass, old_email))
+        await async_forget(hass, old_email, entry_id, channel,
+                           _StoredToken(token) if token else None,
+                           account_logs(hass, old_email), key=key)
     except Exception as err:  # noqa: BLE001 - never stops the sign-in
         _LOGGER.warning("Cloud Notifications not forgotten: %s", type(err).__name__)

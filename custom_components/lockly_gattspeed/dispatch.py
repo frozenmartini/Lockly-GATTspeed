@@ -72,10 +72,11 @@ sent_alone_before`); any going out in the other direction, or a Cloud
 Notification of the other direction (`notification_heard`), clears it. No
 timer and no window.
 
-**The automation types** (`automation_feed.py`, owner 2026-12-10). Each
+**The automation editor** (`automation_feed.py`, owner 2026-12-10). Each
 going out whose event fires and that moved the bolt is handed to the
-editor's Lockly types as one record, after the phone notification is
-scheduled, inside its own guard: a hand-over that fails stops nothing.
+editor's Lockly trigger, and to the sensor its condition reads, as one record,
+after the phone notification is scheduled, inside its own guard: a hand-over
+that fails stops nothing.
 The failed lock's own record of a jam of our lock (`link.jam_own_record`) is
 handed to none of them (owner, 2026-12-10); its event fires as before.
 
@@ -119,6 +120,7 @@ from .activity import (  # noqa: F401 - the method tables are read through `disp
     first_name,
     hand_named_type,
     method_of,
+    record_slot,
     sentence,
 )
 from .automation_feed import door_record, send
@@ -175,11 +177,14 @@ def place_on_logbook(hass: Any, entry: Any, link: Any, data: dict) -> None:
 
 
 def event_data(hass: Any, entry: Any, link: Any, *, user: str | None, message: str | None,
-               fields: dict[str, Any], stamped_at: str, at_record_time: bool) -> dict:
-    """The automation event's data: who and what, the record's fields, where it shows on the
-    Logbook, and how it was stamped. The one place its keys are chosen."""
+               fields: dict[str, Any], stamped_at: str, at_record_time: bool,
+               slot: str | None = None) -> dict:
+    """The automation event's data: who and what, the slot the name comes from
+    (`activity.record_slot`: `pin_3`, `person_2`, or None; rework #108), the
+    record's fields, where it shows on the Logbook, and how it was stamped.
+    The one place its keys are chosen."""
     data = {"entry_id": entry.entry_id, "lock_name": link.name, "user": user, "message": message,
-            **fields}
+            "slot": slot, **fields}
     place_on_logbook(hass, entry, link, data)
     data["fired_at_record_time"] = at_record_time
     data["stamped_at"] = stamped_at
@@ -261,7 +266,7 @@ class Dispatch:
         """The goings out that wait for the name heard at the door: by the
         change's key (`push:<n>`) or the record's number."""
         self._handover_warned = False
-        """A failed hand-over to the automation types was said in Home
+        """A failed hand-over to the automation editor was said in Home
         Assistant's log: it is said once."""
         self._sent_alone: dict[bool, bool] = {True: False, False: False}
         """Per direction (`locked`): a phone notification went out alone
@@ -442,7 +447,7 @@ class Dispatch:
                            alone_before=alone)
                 return
             # The failed lock's own record (a jam of our lock) moves no bolt
-            # for the automation types (owner, 2026-12-10): no hand-over.
+            # for the automation editor (owner, 2026-12-10): no hand-over.
             jam = _jam_own_record(self.link, act)
             locked = None if jam else bolt_locked(act.open_type)
             self._go_out(method, data, time_fired,
@@ -488,17 +493,20 @@ class Dispatch:
             return
         slot, name = person
         named = slot is not None or bool(name)
+        stored = None
         if method == "hardware_autolock":
             user = AUTO_USER
         else:
-            user = (first_name(slot, self.link.user_names) if slot is not None else None) or name
+            stored = first_name(slot, self.link.user_names) if slot is not None else None
+            user = stored or name
         verb = "locked" if locked else "unlocked"
         message = verb if method == "other" else f"{verb} by {METHOD_WORDS[method]}"
         if method == "other" and named:
             candidates = tuple(sorted(_PERSON_METHODS))
         else:
             candidates = (method,)
-        data = {"lock_name": self.link.name, "user": user, "message": message}
+        data = {"lock_name": self.link.name, "user": user, "message": message,
+                "slot": f"person_{slot}" if stored else None}
         waited = max(0, round((self._now() - arrived).total_seconds() * 1000))
         passed = self._go_out(method, data, arrived.timestamp(), what="notification_alone",
                               by="notification", waited_ms=waited, outputs=(PHONE,),
@@ -618,8 +626,9 @@ class Dispatch:
             return
         act, data, time_fired, ours = heard.record
         if name:
-            # Dispatch's own copy: the held Logbook entry keeps its own.
-            data = {**data, "user": name}
+            # Dispatch's own copy: the held Logbook entry keeps its own. A
+            # name heard at the door is no slot's.
+            data = {**data, "user": name, "slot": None}
         try:
             self._go_out(method_of(act.open_type, ours), data, time_fired,
                          what="record", by="record", waited_ms=waited, outputs=BOTH,
@@ -768,9 +777,12 @@ class Dispatch:
                                  presser=change.presser if change.kind else None,
                                  heard_name=change.heard_name,
                                  credentials=link.credential_names)
+        slot = record_slot(change.open_type, change.pwd_id, link.credential_names,
+                           ours=change.kind)
         if user is None and change.name:
             # The person Lockly's notification named (rework #49).
             user = change.name
+            slot = None
         at = change.at.isoformat()
         data = event_data(
             self.hass, self.entry, link, user=user, message=message,
@@ -778,7 +790,7 @@ class Dispatch:
                     "pwd_id": change.pwd_id, "relation_user_id": None, "when_lock": None,
                     "when_utc": at, "frame": "push", "trigger": "push", "pulled_at": at,
                     "key": change.key},
-            stamped_at=change.stamped_at, at_record_time=False)
+            stamped_at=change.stamped_at, at_record_time=False, slot=slot)
         self._go_out(method_of(change.open_type, change.kind), data,
                      change.at.timestamp(), what="change", by=by, waited_ms=waited_ms,
                      outputs=outputs, locked=change.locked, people=change.heard_names,
@@ -797,7 +809,7 @@ class Dispatch:
         `phone_methods`, else this method. When the event fires and the
         going out moved the bolt (`locked`, None for a record
         that moved none, or the failed lock's own record of a jam: `jam`), it
-        is handed to the automation types too, last.
+        is handed to the automation editor too, last.
 
         `alone_before`: its phone notification already went out alone (it
         took `phone_alone`'s pending flag at its arrival, `_take_alone`), so
@@ -826,12 +838,15 @@ class Dispatch:
             self.hass.bus.async_fire(EVENT_TYPE, data, time_fired=time_fired)
         phones: list[str] = []
         held: dict[str, int] = {}
+        # The names the slot showed before (rework #108): an automation's or a
+        # phone's saved *Who* still matches them.
+        former = _former_names(self.link, data.get("slot"))
         if PHONE in outputs:
             methods = phone_methods if phone_methods is not None else (method,)
             for phone in self._lock_phones():
                 why = notify_phones.refusal(self.hass, phone, locked=locked,
                                             methods=methods, user=data.get("user"),
-                                            people=people)
+                                            people=people, former=former)
                 if why is None:
                     phones.append(phone.to)
                 else:
@@ -849,13 +864,13 @@ class Dispatch:
                                    record),
                 f"{DOMAIN} dispatch {self.link.address}")
         if hand_over:
-            self._hand_over(method, data, bool(locked), people)
+            self._hand_over(method, data, bool(locked), people, former)
         return phones
 
     def _hand_over(self, method: str, data: dict, locked: bool,
-                   people: tuple[str, ...]) -> None:
-        """Hand one lock or unlock to the automation types
-        (`automation_feed.py`): the lock's entity and its "Last used by"
+                   people: tuple[str, ...], former: tuple[str, ...] = ()) -> None:
+        """Hand one lock or unlock to the automation editor
+        (`automation_feed.py`): the lock's entity and its "Last operator"
         sensor are named by their unique ids, as the Logbook's are
         (`place_on_logbook`). A failure stops nothing, and is said once in
         Home Assistant's log."""
@@ -867,11 +882,12 @@ class Dispatch:
                 lock_entity_id=registry.async_get_entity_id("lock", DOMAIN, address),
                 sensor_entity_id=registry.async_get_entity_id(
                     "sensor", DOMAIN, last_used_by_unique_id(address)),
-                locked=locked, method=method, user=data.get("user"), people=people))
+                locked=locked, method=method, user=data.get("user"), people=people,
+                slot=data.get("slot"), former_names=former))
         except Exception:  # noqa: BLE001 - the event and the phone have gone already
             if not self._handover_warned:
                 self._handover_warned = True
-                _LOGGER.warning("%s: a lock or unlock was not handed to the automation types",
+                _LOGGER.warning("%s: a lock or unlock was not handed to the automations",
                                 self.link.name, exc_info=True)
 
     async def _async_notify(self, phones: list[str], title: str, message: str,
@@ -915,6 +931,14 @@ class Dispatch:
     def _phone_wanted(self, methods: tuple[str, ...]) -> bool:
         """Whether a phone of this lock wants one of `methods`."""
         return any(notify_phones.wants_method(p, methods) for p in self._lock_phones())
+
+
+def _former_names(link: Any, slot: str | None) -> tuple[str, ...]:
+    """The slot's former names still free (`link.former_names`), or none."""
+    if not slot:
+        return ()
+    former = getattr(link, "former_names", None)
+    return tuple(former(slot)) if callable(former) else ()
 
 
 def _reachable(hass: Any, phones: list[str]) -> list[str]:

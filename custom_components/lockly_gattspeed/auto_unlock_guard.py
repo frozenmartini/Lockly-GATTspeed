@@ -95,27 +95,26 @@ def _reason_for(hass: Any, address: str, source: str) -> str | None:
 
 
 def _card_for(hass: Any, source: str) -> Any:
-    """The one enabled, loaded Sidecar card whose source is `source`, with
-    its runtime object; None when there is none, more than one, or the card
-    is disabled, unloaded, closed or not the card of that entry."""
+    """The one board whose source is `source`, on an enabled, loaded
+    Sidecar card, as its runtime object (`SidecarCard`); None when there is
+    none, more than one, or the card is disabled, unloaded, closed or not
+    the card of that board."""
     from homeassistant.config_entries import ConfigEntryState  # noqa: PLC0415
 
-    from .const import DOMAIN  # noqa: PLC0415
-    from .sidecar_card import CONF_SIDECAR_SOURCE, SidecarCard, is_sidecar_entry  # noqa: PLC0415
+    from .sidecar_card import CONF_SIDECAR_SOURCE, SidecarCard, boards  # noqa: PLC0415
 
-    owners = [entry for entry in hass.config_entries.async_entries(DOMAIN)
-              if is_sidecar_entry(entry)
-              and canonical_source(entry.data.get(CONF_SIDECAR_SOURCE)) == source]
+    owners = [board for board in boards(hass)
+              if canonical_source(board.data.get(CONF_SIDECAR_SOURCE)) == source]
     if len(owners) != 1:
         return None
-    entry = owners[0]
-    if getattr(entry, "disabled_by", None):
+    board = owners[0]
+    if board.disabled_by:
         return None
-    state = getattr(entry, "state", None)
+    state = board.state
     if state is not None and state is not ConfigEntryState.LOADED:
         return None
-    card = getattr(entry, "runtime_data", None)
-    if (not isinstance(card, SidecarCard) or card.entry is not entry
+    card = board.runtime_data
+    if (not isinstance(card, SidecarCard) or card.entry != board
             or card.source != source or card.closed):
         return None
     return card

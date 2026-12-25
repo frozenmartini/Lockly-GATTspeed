@@ -584,6 +584,60 @@ def slot_name(open_type: int | None, pwd_id: int,
     return first_name(pwd_id, names)
 
 
+def slot_key(open_type: int | None, pwd_id: int | None,
+             credentials: Any = None) -> str | None:
+    """Which slot a record's name comes from, as `<kind>_<key>`
+    (`person_2`, `pin_3`, `fingerprint_1`, `ebadge_2`, `card_1`), or None
+    where `slot_name` names nobody by a slot (rework #108). The same branches
+    as `slot_name`, written twice, so a test walks both over every open type
+    and holds them equal: a door type is None; on a lock
+    that names by credential a credential type is its kind's table slot (a
+    fingerprint or RFID card at its second number gives its row's slot, one
+    at 0 is 16), a one-time PIN (12), a 33 or 57 card and any other slot but
+    0 are None, and slot 0 is the account holder, `person_0`; elsewhere the
+    record's slot is a person. Given whether or not the slot has a name."""
+    if pwd_id is None or hand_named_type(open_type) or pwd_id == _PWD_ID_NONE:
+        return None
+    if credentials is not None:
+        if open_type in CREDENTIAL_SLOT_TYPES:
+            found = credentials.slot_for(open_type, pwd_id)
+            if found is None:
+                return None
+            kind, key = found
+            if (pwd_id != 0 or kind in ("fingerprint", "card")
+                    or credentials.name_for(open_type, pwd_id) is not None):
+                return f"{kind}_{key}"
+            return "person_0"
+        if pwd_id != 0 or open_type in _RFID:
+            return None
+    return f"person_{pwd_id}"
+
+
+def record_slot(open_type: int | None, pwd_id: int | None, credentials: Any = None, *,
+                ours: str | None = None) -> str | None:
+    """The automation event's `slot` (rework #108): the slot its `user`
+    comes from (`slot_key`), or None where `describe` does not name the
+    record by its slot -- our own command, "Auto", a record that moves no
+    bolt. Set whether or not the slot has a name."""
+    if ours or open_type in _AUTO or (open_type in EVENT_WORDS) or bolt_locked(open_type) is None:
+        return None
+    return slot_key(open_type, pwd_id, credentials)
+
+
+def parse_slot(slot: str | None) -> tuple[str, int] | None:
+    """`pin_3` as `("pin", 3)`, `person_2` as `("people", 2)` (the
+    `NameEdits` kind); None for anything else."""
+    if not slot or "_" not in slot:
+        return None
+    kind, _, key = slot.rpartition("_")
+    if not key.isdigit():
+        return None
+    kind = "people" if kind == "person" else kind
+    if kind not in ("people", "pin", "fingerprint", "ebadge", "card"):
+        return None
+    return kind, int(key)
+
+
 def _special_user(open_type: int | None, ours: str | None,
                   presser: str | None) -> tuple[bool, str | None]:
     """The [user] where it is not the record's own slot: `(decided, user)`.
@@ -814,34 +868,54 @@ def person_for(phone_name: str | None,
 class UserNames:
     """user id -> (first name, last name), persisted per config entry.
 
-    Filled from the account at sign-in -- setup, reauth, and Options → Sync
-    user names. Names are edited in the Lockly app only (owner, 2026-09-23).
-    `acu/crdntl/list`'s `userAcuId` is exactly the `pwd_id` the access log
-    reports (confirmed live 2026-09-22): 0 the owner, 1 a sub-admin, 2 onwards
-    family. A fetch replaces the whole list with what the account returns, so
-    an id the account no longer lists is dropped (owner, 2026-11-12: "I don't
-    want stale user id to keep accumulating"); a failed fetch, or one with no
-    person in it, changes nothing. Rows already on the Logbook keep the name
-    they were written with.
+    Filled from the account at sign-in -- setup, reauth, and a names sync on
+    the lock's Logbook page. These are **Lockly's** names, as the last sync
+    read them; the names the user typed on the Logbook page live beside them
+    (`name_edits.NameEdits`, rework #108, owner 2026-12-13: "Rename in
+    logbook, rename system wide"), and `names` gives the shown one: the
+    user's, else Lockly's. `acu/crdntl/list`'s `userAcuId` is exactly the
+    `pwd_id` the access log reports (confirmed live 2026-09-22): 0 the owner,
+    1 a sub-admin, 2 onwards family. A fetch replaces the whole list with
+    what the account returns, so an id the account no longer lists is
+    dropped (owner, 2026-11-12: "I don't want stale user id to keep
+    accumulating"), with the user's name for it; a failed fetch, or one with
+    no person in it, changes nothing. Where a fetch brings a name that
+    differs from the last one read, Lockly's newer name wins over the user's
+    (owner, 2026-12-13: "So whichever the newest action win?" -- "Yes."). Rows
+    already on the Logbook keep the name they were written with.
 
     Both names are stored; `names` hands out the first, which is all the
     `user` attribute and the Logbook show for now. On disk each id is
-    `{"first", "last"}`; a value of any other shape is skipped.
+    `{"first", "last"}`; a value of any other shape is skipped. `people`
+    stays Lockly's own, for whoever matches Lockly's text (`fcm_hub`).
 
     Keys are ints in memory and strings on disk, because JSON has no integer
     keys and a silent str/int mismatch would make every lookup miss.
     """
 
-    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+    def __init__(self, hass: HomeAssistant, entry_id: str, edits: Any = None) -> None:
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.names"
         )
         self.people: dict[int, tuple[str, str]] = {}
+        self.edits = edits
+        self.last_renames: list[tuple[str, str]] = []
+        """The shown names the last `async_replace` changed, (old, new)."""
+
+    @property
+    def lockly_names(self) -> dict[int, str]:
+        """user id -> Lockly's first name, or the last where there is no first."""
+        return {k: first or last for k, (first, last) in self.people.items()}
 
     @property
     def names(self) -> dict[int, str]:
-        """user id -> first name, or the last name where there is no first."""
-        return {k: first or last for k, (first, last) in self.people.items()}
+        """user id -> the shown name: the user's (`NameEdits`), else Lockly's
+        first name, else the last. An id only the user named (a slot the
+        records used, then typed on the page) is in it too."""
+        out = self.lockly_names
+        if self.edits is not None:
+            out.update(self.edits.items("people"))
+        return out
 
     async def async_load(self) -> None:
         data = await self._store.async_load()
@@ -857,18 +931,30 @@ class UserNames:
                             ) -> tuple[int, list[int]]:
         """The account's people, (user id, first, last), as the whole list:
         `(how many stored, the ids dropped)`. One with no name is skipped; with
-        nobody left, nothing changes and `(0, [])` comes back."""
+        nobody left, nothing changes and `(0, [])` comes back. The user's name
+        for an id goes where Lockly's `(first, last)` differs from the last
+        read, is new, or is gone (rework #108); `last_renames` holds the shown
+        names that changed."""
         fresh: dict[int, tuple[str, str]] = {}
         for user_id, first, last in people:
             first, last = first.strip(), last.strip()
             if first or last:
                 fresh[int(user_id)] = (first, last)
+        self.last_renames = []
         if not fresh:
             return 0, []
         dropped = sorted(set(self.people) - set(fresh))
+        before = self.names
+        if self.edits is not None:
+            self.edits.drop("people", [k for k, v in fresh.items()
+                                       if self.people.get(k) != v], removed=False)
+            self.edits.drop("people", dropped, removed=True)
         if fresh != self.people:
             self.people = fresh
             await self._async_save()
+        self.last_renames = _renamed(self.edits, "people", before, self.names, dropped)
+        if self.edits is not None:
+            await self.edits.async_save_if_changed()
         return len(fresh), dropped
 
     async def _async_save(self) -> None:
@@ -883,6 +969,24 @@ class UserNames:
         return {"ids": sorted(self.people), "lengths": {
             str(k): {"first": len(first), "last": len(last)}
             for k, (first, last) in sorted(self.people.items())}}
+
+
+def _renamed(edits: Any, kind: str, before: Mapping[int, str], after: Mapping[int, str],
+             removed: Iterable[int]) -> list[tuple[str, str]]:
+    """The shown names a sync changed, `(old, new)`, each old one kept as a
+    former name of its slot (`NameEdits.add_former`). A slot that went has
+    no former names; a slot shown for the first time has none to keep."""
+    out: list[tuple[str, str]] = []
+    gone = set(removed)
+    for key, old in before.items():
+        new = after.get(key)
+        if key in gone or old == new:
+            continue
+        if edits is not None:
+            edits.add_former(kind, key, old, new)
+        if old and new:
+            out.append((old, new))
+    return out
 
 
 WAITING_COMMAND_FIELDS = ("kind", "ack_number", "ack_utc", "cursor_at_send",

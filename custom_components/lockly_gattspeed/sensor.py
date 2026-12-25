@@ -1,5 +1,5 @@
 """Battery, the Radio line of the last lock or unlock command, the Logbook,
-and "Last used by" (the automation types' person, `automation_feed.py`).
+and "Last operator" (who last used the lock, for automations, `automation_feed.py`).
 
 Who and how a command was done are the lock entity's `lock_log`, `user` and
 `method`. The Radio sensor is one sentence per lock or unlock command we send,
@@ -61,6 +61,9 @@ from .automation_feed import DOOR_WHATS, NO_NAME, who_options
 from .const import (
     AUTOMATION_STATE_SIGNAL,
     DOMAIN,
+    LOCK_SETTINGS,
+    LOGBOOK_SETTINGS,
+    component_subentry_id,
     last_used_by_unique_id,
     logbook_device_key,
     logbook_unique_id,
@@ -145,8 +148,12 @@ async def async_setup_entry(
     # `logbook_eligibility.py`); for one that gains it later it is
     # created then, by the slot.
     slot = LogbookSlot(hass, link, entry, async_add_entities)
+    lock_sub = component_subentry_id(entry, LOCK_SETTINGS)
+    # Two adds, one per subentry: the lock's sensors first, so the lock's
+    # device exists when the Logbook device links to it; then the Logbook
+    # sensor, by the slot, onto the Logbook subentry.
     async_add_entities([*(LocklySensor(link, d) for d in SENSORS), LocklyRadioSensor(link),
-                        LocklyLastUsedBy(link, entry.entry_id), *slot.first()])
+                        LocklyLastUsedBy(link, entry.entry_id)], config_subentry_id=lock_sub)
     entry.async_on_unload(slot.close)
     entry.async_on_unload(link.eligibility.subscribe(slot.reconcile))
     slot.reconcile()    # after subscribing: it may have changed before there was anyone to tell
@@ -156,7 +163,7 @@ async def async_setup_entry(
     from . import _async_dev_lock_sensors  # noqa: PLC0415
 
     if extra := await _async_dev_lock_sensors(hass, entry, link):
-        async_add_entities(extra)
+        async_add_entities(extra, config_subentry_id=lock_sub)
 
 
 class LocklySensor(LocklyEntity, SensorEntity):
@@ -212,16 +219,19 @@ class LocklyRadioSensor(LocklySensor, RestoreEntity):
         return None if line is None else {k: line.get(k) for k in RADIO_FIELDS}
 
 
-LAST_USED_BY_FIELDS = ("action", "method", "people")
-"""The "Last used by" sensor's attributes."""
+LAST_USED_BY_FIELDS = ("action", "method", "people", "former_names")
+"""The "Last operator" sensor's attributes. `former_names` are the names the
+slot showed before (rework #108), which the *Lockly last operator* condition still
+matches."""
 
 
 class LocklyLastUsedBy(LocklyEntity, SensorEntity, RestoreEntity):
     """Who last locked or unlocked this lock, as the automation event named
-    them: a name, initials for several, or "No name" (owner, 2026-12-10; the automation
-    types, `automation_feed.py`). Its list of names is what fills the *Who*
-    choice of "Lockly A: Door unlocked" and "Lockly last used by" by
-    itself.
+    them: a name, initials for several, or "No name" (owner, 2026-12-10;
+    `automation_feed.py`). Shown as "Last operator" since 0.7.0, "Last used
+    by" before; the unique id keeps the old word. Its list of names is what
+    fills the *Who* choice of "Lockly Dispatch Automation" and "Lockly last
+    operator" by itself.
 
     - **The list** (`options`), made again at every write: "No name", the
       lock's stored people, on a lock that names by credential the labels of
@@ -230,14 +240,16 @@ class LocklyLastUsedBy(LocklyEntity, SensorEntity, RestoreEntity):
     - **The hardware auto-lock and the Home Assistant auto-lock** show as
       "No name": neither is a person, and the `method` attribute already
       says which.
-    - **No entity category, enabled by default**: Home Assistant leaves a
-      diagnostic or hidden entity out of a device or area pick, which would
-      quietly stop the Lockly A door triggers and the Lockly D condition for
-      this lock. The same happens if a person hides or disables it.
+    - **Diagnostic, enabled by default** (owner, 2026-12-21: not on the
+      lock's card). Home Assistant leaves a diagnostic entity out of a device
+      or area pick, so the trigger and the condition ask for it
+      (`primary_entities_only: false`, in their forms and their code). A
+      person who hides or disables it still takes it out of such a pick.
     - **Always available**: it tells the past, which a link that is down
       does not change. **Restored** after a restart."""
 
     _attr_translation_key = "last_used_by"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_device_class = SensorDeviceClass.ENUM
 
     def __init__(self, link: LocklyLink, entry_id: str) -> None:
@@ -283,7 +295,7 @@ class LocklyLastUsedBy(LocklyEntity, SensorEntity, RestoreEntity):
 
     @callback
     def _on_record(self, record: dict[str, Any]) -> None:
-        """A lock or unlock of this lock was handed to the automation types."""
+        """A lock or unlock of this lock was handed to the automation editor's parts."""
         if record.get("what") not in DOOR_WHATS or record.get("entry_id") != self._entry_id:
             return
         # Trimmed as the list's names are (`who_options`): a name with a
@@ -293,7 +305,8 @@ class LocklyLastUsedBy(LocklyEntity, SensorEntity, RestoreEntity):
             self._seen.append(user)
         self._value = user or NO_NAME
         self._attrs = {"action": record.get("action"), "method": record.get("method"),
-                       "people": list(record.get("people") or ())}
+                       "people": list(record.get("people") or ()),
+                       "former_names": list(record.get("former_names") or ())}
         self._make_options()
         self.async_write_ha_state()
 
@@ -325,8 +338,8 @@ class LogbookSlot:
 
     Apple Home use normally arrives after the platforms are set up -- the
     HomeKit trigger starts after they are forwarded, and a lock's own
-    advertisement can turn it on at any time -- and Options can configure a
-    door contact live. So the add-entities callback is kept, as the Paddock's
+    advertisement can turn it on at any time -- and the Lock gear can configure
+    a door contact live. So the add-entities callback is kept, as the Paddock's
     phone switches keep theirs, and the sensor is added the moment the lock
     becomes eligible: at most once per setup, never by friendly name. Losing
     the Logbook later does not remove it: the sensor turns unavailable and
@@ -367,7 +380,7 @@ class LogbookSlot:
             "sensor", DOMAIN, logbook_unique_id(self._link.address)) is not None
 
     def first(self) -> list[LocklyLogbook]:
-        """The sensor to add with the platform's first batch, or none."""
+        """The sensor to add now, in its own add (`reconcile`), or none."""
         if self._added or not self._may_add():
             return []
         if not (logbook_eligible(self._link) or self._registered()):
@@ -377,11 +390,21 @@ class LogbookSlot:
 
     @callback
     def reconcile(self, *_: Any) -> None:
-        """Add the sensor now, if the lock has a Logbook and none was added."""
+        """Add the sensor now, if the lock has a Logbook and none was added,
+        to the lock's Logbook subentry, looked up now: the user may have
+        deleted it while the lock was loaded. With none the add is skipped
+        (Home Assistant would refuse it in its own task, where this `try`
+        never sees it) and the slot stops for this setup; the lock's next
+        setup brings the subentry back."""
         if not (entities := self.first()):
             return
+        subentry_id = component_subentry_id(self._entry, LOGBOOK_SETTINGS)
+        if subentry_id is None:
+            self._closed = True
+            self._link.logs("logbook_slot_failed", error="no_subentry")
+            return
         try:
-            self._add(entities)
+            self._add(entities, config_subentry_id=subentry_id)
         except Exception as err:  # noqa: BLE001 - the add must not break the link's own flow
             self._closed = True
             self._link.logs("logbook_slot_failed", error=type(err).__name__)
@@ -440,9 +463,9 @@ class LocklyLogbook(LocklyEntity, SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         # Linked to the lock by its registry id (`lock_name.linked_device_info`).
-        # The lock's device exists by now -- the Battery sensor ahead of this
-        # entity in the same `async_add_entities` call registers it, and adds
-        # without an update run in order.
+        # The lock's device exists by now -- the Battery sensor in the
+        # platform's first `async_add_entities` call, made before this
+        # entity's, registers it, and adds without an update run in order.
         return linked_device_info(getattr(self, "hass", None), self._link, self._entry_id,
                                   logbook_device_key(self._link.address), "Logbook")
 

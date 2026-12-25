@@ -1,8 +1,11 @@
-"""The GATTspeed Sidecar's own card in Home Assistant.
+"""The GATTspeed Sidecar card in Home Assistant.
 
-A Sidecar is added as its own entry, one per board, beside the locks and the
-Paddock (owner, 2026-09-28: "Sidecar should have its own card"). Its device
-page is where the board is looked after:
+The house has one Sidecar card, titled "Sidecar", beside the locks and the
+Paddock, and every board is a sub-entry inside it (owner, 2026-12-20: "one
+Sidecar card"; each board had a card of its own from 2026-09-28). The card
+is created with its first board, and **Add Sidecar** adds the next. Each
+board's device sits under its own row, and its device page is where the
+board is looked after:
 
 - **Reboot**: restarts the board. It refuses while the board is holding a
   lock, so a reboot never cuts a command short;
@@ -14,10 +17,20 @@ page is where the board is looked after:
   with it, #25). On a board at a door with no lock (`serves_no_lock`, owner
   2026-10-04) it chooses the door's contact instead (owner, 2026-11-17), and
   the Paddock takes that door as this Sidecar's;
-- **Add phone**: pairs an iPhone through the board, for the Paddock.
+- **Pair phone with Sidecar** (*Add phone* until 2026-12-14), one button on
+  the card: pairs an iPhone through a board, for the Paddock; with several
+  boards its first page asks which.
 
 The card has no Configure page (owner, 2026-11-17): what the board serves is
-what its firmware says, and its entities always sit on a card of their own.
+what its firmware says, and its entities always sit on a device of their own.
+
+Home Assistant does not reload an entry when a sub-entry is added or
+removed. The card's update listener reloads it when the set of boards
+differs from the one its setup tried (`sidecar_boards_reload`), and every
+board restarts with it; a board's own writes (its role, its Lock) change
+its data and reload nothing. A card from before boards moved inside one card
+refuses to set up (`sidecar_old_card_refused`): delete it, and add the board
+again with **Add Sidecar**.
 
 The board is told its lock in the phone list's command, `lockly_phones`, at
 every board connection and when the lock or the phones change (rework #26,
@@ -28,7 +41,9 @@ each connection to the lock through the board ends (`sidecar_status`, its
 its phones, and its card notes `needs_reflash`: it still carries the lock's
 link.
 
-The card is in three files. This one holds the card itself: what the board is,
+A board is read through its view, `SidecarBoard` (`sidecar_card_door.py`),
+whose names are those a board's own card had. The card is in three files.
+This one holds a board's card itself: what the board is,
 what its entities show, the status read, the reboot, the board's role, pairing
 a phone, saving the lock or the door chosen in its Lock select, and setup and
 unload. `sidecar_card_door.py` holds which door a board is at: the rules that
@@ -86,12 +101,19 @@ from .sidecar_card_door import (  # noqa: F401
     CONF_LOCKS,
     CONF_SIDECAR_SOURCE,
     SIDECAR_KIND,
+    SIDECAR_TITLE,
+    SIDECAR_UNIQUE_ID,
+    SUBENTRY_BOARD,
     LockChoice,
+    SidecarBoard,
+    boards,
+    card_boards,
     card_door,
     chosen_lock_ids,
     chosen_locks,
     door_choices,
     enabled_cards,
+    is_old_sidecar_card,
     is_sidecar_entry,
     lock_choices,
     lock_here,
@@ -180,8 +202,8 @@ def sidecar_link_ended(hass: HomeAssistant, source: str | None) -> None:
     if not source:
         return
     try:
-        for entry in hass.config_entries.async_entries(DOMAIN):
-            card = getattr(entry, "runtime_data", None)
+        for board in boards(hass):
+            card = board.runtime_data
             if getattr(card, "source", None) == source and hasattr(card, "status_soon"):
                 card.status_soon("link_ended")
                 return
@@ -190,9 +212,11 @@ def sidecar_link_ended(hass: HomeAssistant, source: str | None) -> None:
 
 
 class SidecarCard(PhoneHearingMixin):
-    """One board's card: what its entities read, and what they ask it to do."""
+    """One board's card: what its entities read, and what they ask it to do.
+    `entry` is the board's view (`SidecarBoard`), read as a board's own card
+    was."""
 
-    def __init__(self, hass: HomeAssistant, entry: Any, logs: Logs) -> None:
+    def __init__(self, hass: HomeAssistant, entry: SidecarBoard, logs: Logs) -> None:
         self.hass = hass
         self.entry = entry
         self.logs = logs
@@ -608,8 +632,7 @@ class SidecarCard(PhoneHearingMixin):
         previous = self.entry.options.get(CONF_BOARD_ROLE)
         if role == (previous or ROLE_LOCK):
             return
-        options = {**self.entry.options, CONF_BOARD_ROLE: role}
-        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self.entry.update(self.hass, **{CONF_BOARD_ROLE: role})
         version = body.get("version")
         self.logs("sidecar_role", role=role,
                   version=version if isinstance(version, str) else None,
@@ -680,12 +703,7 @@ class SidecarCard(PhoneHearingMixin):
         if self.serves_no_lock:
             self.logs("sidecar_locks_refused", reason="serves_no_lock")
             return
-        options = dict(self.entry.options)
-        if entry_id:
-            options[CONF_LOCKS] = [entry_id]
-        else:
-            options.pop(CONF_LOCKS, None)
-        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self.entry.update(self.hass, **{CONF_LOCKS: [entry_id] if entry_id else None})
         chosen = self.chosen_locks()
         self.logs("sidecar_locks", locks=[lock.title for lock in chosen])
         # The chosen lock is the door this board is at, to the Paddock.
@@ -706,25 +724,20 @@ class SidecarCard(PhoneHearingMixin):
             self.logs("sidecar_door", door=entity_id, previous=previous,
                       refused="serves_a_lock")
             return
-        options = dict(self.entry.options)
-        if entity_id:
-            options[CONF_DOOR_CONTACT] = entity_id
-        else:
-            options.pop(CONF_DOOR_CONTACT, None)
-        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self.entry.update(self.hass, **{CONF_DOOR_CONTACT: entity_id or None})
         self.logs("sidecar_door", door=entity_id or None, previous=previous)
         # The door this board is at, to the Paddock.
         async_check_paddock_doors(self.hass, self.logs)
         self._fire()
-        for other in self.hass.config_entries.async_entries(DOMAIN):
-            card = getattr(other, "runtime_data", None)
+        for other in boards(self.hass):
+            card = other.runtime_data
             if isinstance(card, SidecarCard) and card is not self:
                 card._fire()
 
 
 def device_info(card: SidecarCard) -> DeviceInfo:
-    """The card the Sidecar's entities sit on: always a card of its own
-    (owner, 2026-11-17)."""
+    """The device a board's entities sit on: always a device of its own
+    (owner, 2026-11-17), under the board's row on the Sidecar card."""
     return DeviceInfo(identifiers={(DOMAIN, card.source)}, name=card.name,
                       manufacturer="Lockly GATTspeed", model="GATTspeed Sidecar")
 
@@ -748,12 +761,16 @@ class SidecarEntity(Entity):
 
 def note_lock_list_changed(hass: HomeAssistant, change: str) -> None:
     """A lock entry set up, unloaded or was removed (`change`: `lock_setup`,
-    `lock_unload`, `lock_removed`): every loaded Sidecar card writes the lock
-    it now follows (`SidecarCard.note_lock_here`). A card that is disabled
-    or not loaded writes nothing; its next setup writes its own. That
+    `lock_unload`, `lock_removed`): every board on a loaded Sidecar card
+    writes the lock it now follows (`SidecarCard.note_lock_here`). A card
+    that is disabled or not loaded writes nothing; its next setup writes its
+    own. That
     includes a card whose setup failed: Home Assistant leaves its
-    `runtime_data` in place, so the state is read too. Nothing while Home
-    Assistant stops. Never raises: a card is not ours to break."""
+    `runtime_data` in place, so the state is read too. Then the Paddock
+    checks its doors (rework #115): a lock gone, one more or one fewer, or a
+    contact changed while its lock was not running can move a board's door.
+    Nothing while Home Assistant stops. Never raises: a card is not ours to
+    break."""
     from homeassistant.config_entries import ConfigEntryState
 
     if getattr(hass, "is_stopping", False):
@@ -773,29 +790,78 @@ def note_lock_list_changed(hass: HomeAssistant, change: str) -> None:
             card.note_lock_here(change)
         except Exception:  # noqa: BLE001
             continue
+    if entries:                      # no board, no Paddock door
+        try:
+            async_check_paddock_doors(hass, None)
+        except Exception:  # noqa: BLE001
+            return
 
 
-async def async_setup_sidecar(hass: HomeAssistant, entry: Any) -> bool:
-    """Set up a Sidecar's card. Its phone loop tells the board its phones and
-    its lock and reads its counters (rework #26: no timer). A board that is
-    offline or unflashed is not a setup failure: the card says so, and the
-    loop finds it."""
+class SidecarBoards:
+    """The Sidecar card's runtime: one `SidecarCard` per board, by its
+    sub-entry id (`cards`), and the boards its setup tried (`tried`), which
+    the update listener compares with the boards the card holds now."""
+
+    def __init__(self) -> None:
+        self.cards: dict[str, SidecarCard] = {}
+        self.tried: frozenset[str] = frozenset()
+        self.reload_scheduled = False
+
+    def first_logs(self) -> Logs | None:
+        """The first board's logs file, for a record of the card as a whole;
+        None with no board."""
+        return next((card.logs for card in self.cards.values()), None)
+
+
+def card_logs(hass: HomeAssistant, entry: Any) -> Logs | None:
+    """Where a record of the card as a whole goes: the first board's logs
+    file, else the Paddock's, else None."""
+    runtime = getattr(entry, "runtime_data", None)
+    if isinstance(runtime, SidecarBoards) and (logs := runtime.first_logs()) is not None:
+        return logs
+    from .paddock import paddock_entry  # noqa: PLC0415 - the Paddock imports this module's names
+
+    paddock = paddock_entry(hass)
+    return getattr(getattr(paddock, "runtime_data", None), "logs", None)
+
+
+async def async_refuse_old_card(hass: HomeAssistant, entry: Any) -> None:
+    """End the setup of a Sidecar card from before the boards moved into one
+    card (`is_old_sidecar_card`; owner, 2026-12-20: "I'll delete and re
+    add"). `sidecar_old_card_refused` goes to that board's own logs file,
+    then a configuration error with a translated message saying to delete it
+    and add the board again, which Home Assistant does not retry. Nothing is
+    migrated or deleted."""
+    from homeassistant.exceptions import ConfigEntryError  # noqa: PLC0415
+
     await async_logs_ready(hass)
-    mac = entry.data[CONF_SIDECAR_SOURCE][len(SIDECAR_PREFIX):]
+    mac = str(entry.data.get(CONF_SIDECAR_SOURCE) or "")[len(SIDECAR_PREFIX):]
+    logs = Logs(hass, kind=f"sidecar-{mac.replace(':', '')}", journal="sidecar", address=None)
+    logs("sidecar_old_card_refused")
+    await logs.async_close(outcome="refused")
+    raise ConfigEntryError(translation_domain=DOMAIN, translation_key="sidecar_old_card")
+
+
+async def _async_setup_board(hass: HomeAssistant, entry: Any, board: SidecarBoard,
+                             runtime: SidecarBoards) -> SidecarCard:
+    """Set up one board on the card, as a board's own card was set up, but
+    for the Paddock's reload and door check, which the card does once after
+    every board."""
+    mac = board.data[CONF_SIDECAR_SOURCE][len(SIDECAR_PREFIX):]
     logs = Logs(hass, kind=f"sidecar-{mac.replace(':', '')}",
                 journal="sidecar", address=None)
-    card = SidecarCard(hass, entry, logs)
+    card = SidecarCard(hass, board, logs)
     card.readings_logs = Logs(hass, kind=f"phonefeed-{mac.replace(':', '')}",
                               journal="phonefeed", address=None)
-    # The entry's card from here, so the first ask below is judged as this
+    # The board's card from here, so the first ask below is judged as this
     # card's evidence (Step G); nothing reads it before the setup returns
     # that did not already.
-    entry.runtime_data = card
+    runtime.cards[board.subentry_id] = card
     # Before anything that serves a lock: the role decides whether it does.
     await card.async_ask_role_first()
-    board = card.board
-    logs("sidecar_setup", board_found=board is not None, online=card.online,
-         actions=sorted(board.services) if board else [],
+    found = card.board
+    logs("sidecar_setup", board_found=found is not None, online=card.online,
+         actions=sorted(found.services) if found else [],
          locks=len(lock_choices(hass)), locks_chosen=len(card.chosen_locks()))
     # Watching the board's connection for Auto Unlock's admission (Step G):
     # closed by `async_unload_sidecar`, which clears the evidence first; the
@@ -807,58 +873,112 @@ async def async_setup_sidecar(hass: HomeAssistant, entry: Any) -> bool:
     # The Paddock reads this on every pass: the board is one more radio to it.
     BOARD_FEEDS[card.source] = card.feed
     entry.async_on_unload(discarding(BOARD_FEEDS.pop, card.source, None))
-    # A Paddock set up before this feed existed has no sensors for it and no
-    # listener on it (review 2026-10-01: the two entries set up side by side,
-    # in no fixed order). Its reload binds it; one that has read the feed --
-    # this card's own reload -- needs none, phones or not.
-    for other in hass.config_entries.async_entries(DOMAIN):
-        if (is_paddock(other)
-                and getattr(other, "runtime_data", None) is not None
-                # A Paddock that is only the list of phones listens to no feed.
-                and getattr(other.runtime_data, "listener", None) is not None
-                and other.entry_id not in card.feed.paddocks
-                # One that has scheduled its own reload reads this feed then.
-                and not getattr(other.runtime_data, "reload_scheduled", False)
-                and hasattr(hass.config_entries, "async_schedule_reload")):
-            logs("sidecar_feed_paddock_reload", paddock=other.entry_id)
-            hass.config_entries.async_schedule_reload(other.entry_id)
-    # A card that changed its door, its role or its locks since the Paddock
-    # set up (chosen while it was unloaded, or a new card) changes the
-    # Paddock's doors.
-    # A Paddock reloaded just above for the feed reads them afresh anyway.
-    async_check_paddock_doors(hass, logs, pending={
-        other.entry_id for other in hass.config_entries.async_entries(DOMAIN)
-        if is_paddock(other) and other.entry_id not in card.feed.paddocks})
     listening = hass.async_create_background_task(
         card.async_hear_phones(), f"lockly_gattspeed sidecar phones {mac}")
     entry.async_on_unload(discarding(listening.cancel))
+    return card
+
+
+async def async_setup_sidecar(hass: HomeAssistant, entry: Any) -> bool:
+    """Set up the Sidecar card: every board on it, one by one. Each board's
+    phone loop tells it its phones and its lock and reads its counters
+    (rework #26: no timer). A board that is offline or unflashed is not a
+    setup failure: its card says so, and the loop finds it. A card with no
+    board sets up too: deleting the last board leaves the card."""
+    await async_logs_ready(hass)
+    runtime = SidecarBoards()
+    entry.runtime_data = runtime
+    on_card = card_boards(entry)
+    # Tried, set up or not: the listener compares the boards with these, so a
+    # board whose setup failed never reloads the card on every write.
+    runtime.tried = frozenset(board.subentry_id for board in on_card)
+    for board in on_card:
+        await _async_setup_board(hass, entry, board, runtime)
+    # A Paddock set up before a board's feed existed has no sensors for it and
+    # no listener on it (review 2026-10-01: the two entries set up side by
+    # side, in no fixed order). Its reload binds it; one that has read every
+    # feed -- this card's own reload -- needs none, phones or not. Once for
+    # all the boards: two reloads would drop every phone's entities twice.
+    missing: set[str] = set()
+    for card in runtime.cards.values():
+        missing.update(
+            other.entry_id for other in hass.config_entries.async_entries(DOMAIN)
+            if is_paddock(other) and other.entry_id not in card.feed.paddocks)
+    logs = runtime.first_logs()
+    for other in hass.config_entries.async_entries(DOMAIN):
+        if (other.entry_id in missing
+                and getattr(other, "runtime_data", None) is not None
+                # A Paddock that is only the list of phones listens to no feed.
+                and getattr(other.runtime_data, "listener", None) is not None
+                # One that has scheduled its own reload reads the feeds then.
+                and not getattr(other.runtime_data, "reload_scheduled", False)):
+            if logs is not None:
+                logs("sidecar_feed_paddock_reload", paddock=other.entry_id)
+            hass.config_entries.async_schedule_reload(other.entry_id)
+    # A board that changed its door, its role or its locks since the Paddock
+    # set up (chosen while it was unloaded, or a new board, or a board
+    # deleted) changes the Paddock's doors. A Paddock reloaded just above for
+    # a feed reads them afresh anyway.
+    async_check_paddock_doors(hass, logs, pending=missing)
+    # After the last board: each board's first role answer writes its data
+    # during its setup, and every such write calls the listeners.
+    entry.async_on_unload(entry.add_update_listener(_async_boards_changed))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # A board added or deleted while the boards above were set up (each
+    # board's setup awaits the board) called no listener: none was registered
+    # yet, and the previous setup's went with its unload. Compared once here,
+    # so a second **Add Sidecar** that lands during the first one's reload
+    # still reloads the card. The reload waits for this setup to end.
+    await _async_boards_changed(hass, entry)
     return True
+
+
+async def _async_boards_changed(hass: HomeAssistant, entry: Any) -> None:
+    """The card's update listener: a board added or deleted reloads the card
+    (Home Assistant reloads nothing for a sub-entry), so every board is set up
+    again; any other write -- a board's Lock, its role -- changes a board's
+    data and reloads nothing. Once per change: a second write before the
+    reload runs schedules nothing more."""
+    runtime = getattr(entry, "runtime_data", None)
+    if not isinstance(runtime, SidecarBoards) or runtime.reload_scheduled:
+        return
+    now = frozenset(board.subentry_id for board in card_boards(entry))
+    if now == runtime.tried:
+        return
+    runtime.reload_scheduled = True
+    if (logs := card_logs(hass, entry)) is not None:
+        logs("sidecar_boards_reload", before=len(runtime.tried), after=len(now))
+    hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def async_unload_sidecar(hass: HomeAssistant, entry: Any) -> bool:
     # The platforms first: if they refuse, the card goes on running, and the
-    # Paddock must still see its feed (review 2026-09-28 #2).
+    # Paddock must still see its feeds (review 2026-09-28 #2).
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
         return False
-    # Auto Unlock's evidence first (Step G): cleared and the Paddock told
-    # before anything else of the card goes, so a late reply or callback
-    # finds nothing to revive. The hook covers a setup that failed part way.
-    entry.runtime_data.close_capability()
-    # Deliberately before the `async_on_unload` hook that pops it too: the
-    # Paddock stops reading the feed before the logs close, and the hook still
-    # covers a setup that failed part of the way.
-    BOARD_FEEDS.pop(entry.runtime_data.source, None)
+    runtime = entry.runtime_data
+    cards = list(runtime.cards.values()) if isinstance(runtime, SidecarBoards) else []
+    for card in cards:
+        # Auto Unlock's evidence first (Step G): cleared and the Paddock told
+        # before anything else of the card goes, so a late reply or callback
+        # finds nothing to revive. The hook covers a setup that failed part way.
+        card.close_capability()
+        # Deliberately before the `async_on_unload` hook that pops it too: the
+        # Paddock stops reading the feed before the logs close, and the hook
+        # still covers a setup that failed part of the way.
+        BOARD_FEEDS.pop(card.source, None)
     # A card the owner disabled is not coming back up: no setup follows to
     # tell the Paddock, and it built its doors at setup. Only a disabled one --
     # an ordinary reload's setup does that itself, and a second reload here
     # would drop every phone's entities twice. The logs are still open: the
-    # reload is written to the card's own.
+    # reload is written to the first board's.
     if getattr(entry, "disabled_by", None):
-        async_check_paddock_doors(hass, entry.runtime_data.logs, leaving=entry)
-    await entry.runtime_data.logs.async_close(outcome="unloaded")
-    if entry.runtime_data.readings_logs is not None:
-        await entry.runtime_data.readings_logs.async_close(
-            outcome="unloaded", **entry.runtime_data.feed_timing.summary())
+        async_check_paddock_doors(hass, runtime.first_logs() if cards else None,
+                                  leaving=entry)
+    for card in cards:
+        await card.logs.async_close(outcome="unloaded")
+        if card.readings_logs is not None:
+            await card.readings_logs.async_close(
+                outcome="unloaded", **card.feed_timing.summary())
     return True

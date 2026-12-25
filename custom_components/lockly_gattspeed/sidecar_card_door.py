@@ -1,4 +1,5 @@
-"""Which door a GATTspeed Sidecar is at: its lock, or the door's contact.
+"""Which door a GATTspeed Sidecar is at: its lock, or the door's contact;
+and where its boards are kept.
 
 Part of the Sidecar's card (`sidecar_card.py`), kept in a file of its own.
 Here are the rules every reader of "which lock is at this board's door"
@@ -8,7 +9,13 @@ lock chosen on it, else the house's only lock (`locks_at`); a card whose
 board serves no lock (`serves_no_lock`) has no lock at its door and
 chooses the door's contact instead (`card_door`, `door_choices`).
 
-The card's entry keys (`SIDECAR_KIND`, `CONF_SIDECAR_SOURCE`, `CONF_LOCKS`,
+Every board is a sub-entry of the one Sidecar card (owner, 2026-12-20: one
+"Sidecar" card, each board inside it). A reader gets a board as a
+`SidecarBoard`, a small read-only view with the names a board's own card had
+(`data`, `options`, `title`, `entry_id`, `disabled_by`, `state`,
+`runtime_data`), from `boards` or `enabled_cards`. A view never goes to the
+kind tests (`is_lock`, `is_paddock`, `is_sidecar_entry`): its data has no
+kind. The card's keys (`SIDECAR_KIND`, `CONF_SIDECAR_SOURCE`, `CONF_LOCKS`,
 `CONF_BOARD_ROLE`) are here too, because these rules read them.
 `sidecar_card.py` binds every public name of this file again, so
 `sidecar_card.X` reads as it always did and no reader has to know which
@@ -16,12 +23,13 @@ file holds a name.
 
 Nothing here talks to a board or sends anything to a lock: it reads the
 config entries, each card's locks and whether its board is online, and
-the door contacts' states.
+the door contacts' states. `SidecarBoard.update` writes a board's choices.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,17 +44,28 @@ from .sidecar_capability import ROLE_LOCK
 
 SIDECAR_KIND = "sidecar"
 
+SIDECAR_UNIQUE_ID = "sidecar"
+"""One Sidecar card per house, so its `unique_id` is fixed."""
+
+SIDECAR_TITLE = "Sidecar"
+"""The card's title (owner, 2026-12-20: "Sidecar")."""
+
+SUBENTRY_BOARD = "board"
+"""A board on the Sidecar card: one sub-entry each, added with **Add
+Sidecar**. Its title is the board's name, its unique id the board's source,
+and its data holds the source and the board's three choices."""
+
 CONF_SIDECAR_SOURCE = "sidecar_source"
 """The board, as `sidecar:<board MAC>`: the same value a lock stores when it
-picks this board as its radio. Also the entry's unique id."""
+picks this board as its radio. Also the board's sub-entry's unique id."""
 
 CONF_LOCKS = "locks"
-"""In options: the entry id of the lock at this board's door, as a list of
+"""In a board's data: the entry id of the lock at this board's door, as a list of
 one (owner, 2026-10-01; one Sidecar, one lock since rework #27). Only its
 first is read (`chosen_lock_ids`)."""
 
 CONF_BOARD_ROLE = "board_role"
-"""In options: what the board last said it is in its `lockly_rssi` replies,
+"""In a board's data: what the board last said it is in its `lockly_rssi` replies,
 "lock" or "phones". Written by the card, never by
 hand, and the only thing that says whether the board serves a lock
 (`serves_no_lock`). A configuration and display hint only: Auto Unlock's
@@ -56,8 +75,113 @@ admission reads what the board said on the connection it has now
 
 
 def is_sidecar_entry(entry: Any) -> bool:
-    """Whether a config entry is a Sidecar's card rather than a lock."""
+    """Whether a config entry is the Sidecar card rather than a lock. Never
+    given a board's view: its data has no kind."""
     return entry.data.get(CONF_KIND) == SIDECAR_KIND
+
+
+def is_old_sidecar_card(entry: Any) -> bool:
+    """Whether a config entry is a Sidecar card from before the boards moved
+    into one card: one board's own card, its source in its data. It refuses
+    to set up (owner, 2026-12-20: "I'll delete and re add"; no migration)."""
+    return is_sidecar_entry(entry) and CONF_SIDECAR_SOURCE in entry.data
+
+
+class SidecarBoard:
+    """One board on the Sidecar card, read the way a board's own card was:
+    `data` is the board's sub-entry's data (one mapping: its source and its
+    three choices), `options` the same without the source (the choices a
+    board's own card kept in its options), `title` its name, `entry_id` its
+    sub-entry id, `disabled_by` and `state` the card's, `runtime_data` this
+    board's `SidecarCard` (None while it has none). `entry` and `subentry`
+    are the two it wraps. Two views of one board are equal.
+
+    Home Assistant changes a sub-entry in place, so a view always reads the
+    board as it is now. It writes only through `update`."""
+
+    __slots__ = ("entry", "subentry")
+
+    def __init__(self, entry: Any, subentry: Any) -> None:
+        self.entry = entry
+        self.subentry = subentry
+
+    @property
+    def data(self) -> Mapping[str, Any]:
+        return self.subentry.data
+
+    @property
+    def options(self) -> Mapping[str, Any]:
+        return {k: v for k, v in self.subentry.data.items() if k != CONF_SIDECAR_SOURCE}
+
+    @property
+    def title(self) -> str:
+        return self.subentry.title
+
+    @property
+    def entry_id(self) -> str:
+        return self.subentry.subentry_id
+
+    @property
+    def subentry_id(self) -> str:
+        return self.subentry.subentry_id
+
+    @property
+    def disabled_by(self) -> Any:
+        return getattr(self.entry, "disabled_by", None)
+
+    @property
+    def state(self) -> Any:
+        return getattr(self.entry, "state", None)
+
+    @property
+    def runtime_data(self) -> Any:
+        cards = getattr(getattr(self.entry, "runtime_data", None), "cards", None)
+        return cards.get(self.subentry_id) if isinstance(cards, dict) else None
+
+    @property
+    def deleted(self) -> bool:
+        """The board was deleted from the card, and the card's reload has not
+        run yet."""
+        return self.subentry_id not in (getattr(self.entry, "subentries", None) or {})
+
+    def update(self, hass: HomeAssistant, **changes: Any) -> bool:
+        """Write `changes` into the board's data, a `None` removing its key.
+        False, and nothing written, when the board was deleted (Home
+        Assistant would raise) or nothing changed."""
+        if self.deleted:
+            return False
+        data = dict(self.subentry.data)
+        for key, value in changes.items():
+            if value is None:
+                data.pop(key, None)
+            else:
+                data[key] = value
+        return bool(hass.config_entries.async_update_subentry(
+            self.entry, self.subentry, data=data))
+
+    def __eq__(self, other: object) -> bool:
+        return (isinstance(other, SidecarBoard)
+                and other.entry is self.entry and other.subentry_id == self.subentry_id)
+
+    def __hash__(self) -> int:
+        return hash((id(self.entry), self.subentry_id))
+
+    def __repr__(self) -> str:
+        return f"SidecarBoard({self.subentry_id!r})"
+
+
+def card_boards(entry: Any) -> list[SidecarBoard]:
+    """The boards on one Sidecar card, in the card's order. None on an old
+    card: its board is its own data, never a sub-entry."""
+    return [SidecarBoard(entry, sub)
+            for sub in (getattr(entry, "subentries", None) or {}).values()
+            if getattr(sub, "subentry_type", None) == SUBENTRY_BOARD]
+
+
+def boards(hass: HomeAssistant) -> list[SidecarBoard]:
+    """Every board on the Sidecar card, enabled or not; none without a card."""
+    return [board for entry in hass.config_entries.async_entries(DOMAIN)
+            if is_sidecar_entry(entry) for board in card_boards(entry)]
 
 
 def serves_no_lock(entry: Any) -> bool:
@@ -74,23 +198,24 @@ def serves_no_lock(entry: Any) -> bool:
 
 
 def sidecar_serves_no_lock(hass: HomeAssistant, source: str | None) -> bool:
-    """Whether the Sidecar named by `source` (`sidecar:<MAC>`) has a card that
-    serves no lock. No card: False."""
+    """Whether the Sidecar named by `source` (`sidecar:<MAC>`) is a board
+    that serves no lock. No such board: False."""
     if not source:
         return False
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        if is_sidecar_entry(entry) and entry.data.get(CONF_SIDECAR_SOURCE) == source:
-            return serves_no_lock(entry)
+    for board in boards(hass):
+        if board.data.get(CONF_SIDECAR_SOURCE) == source:
+            return serves_no_lock(board)
     return False
 
 
-def enabled_cards(hass: HomeAssistant) -> list[Any]:
-    """Every Sidecar card the person has not disabled. Home Assistant lists
-    disabled entries too unless asked not to, and a disabled card's board
-    serves no door (owner, 2026-10-05: a back card disabled for a one-Sidecar
-    test still counted as a covered door)."""
-    return [e for e in hass.config_entries.async_entries(DOMAIN)
-            if is_sidecar_entry(e) and not getattr(e, "disabled_by", None)]
+def enabled_cards(hass: HomeAssistant) -> list[SidecarBoard]:
+    """Every board on a Sidecar card the person has not disabled. Home
+    Assistant lists disabled entries too unless asked not to, and a disabled
+    card's boards serve no door (owner, 2026-10-05: a card disabled for a
+    one-Sidecar test still counted as a covered door). A board on its own is
+    never disabled: to take one out, delete it from the card and add it again
+    later (owner, 2026-12-20)."""
+    return [board for board in boards(hass) if not board.disabled_by]
 
 
 def card_door(entry: Any) -> str | None:
@@ -120,15 +245,14 @@ def door_choices(hass: HomeAssistant, card: Any) -> dict[str, str]:
 
     The contact this card has saved is always in the list, under its name,
     even when it would be left out now or is not there at all, so the select
-    still shows what is chosen. `card` is the card's config entry."""
+    still shows what is chosen. `card` is the board (`SidecarBoard`)."""
     taken: set[str] = set()
     for other in hass.config_entries.async_entries(DOMAIN):
-        if other.entry_id == card.entry_id:
-            continue
         if is_lock(other):
             taken.update(c for c in (other.options.get(CONF_DOOR_CONTACT),
                                      other.data.get(CONF_DOOR_CONTACT)) if c)
-        elif is_sidecar_entry(other) and other.options.get(CONF_DOOR_CONTACT):
+    for other in boards(hass):
+        if other.entry_id != card.entry_id and other.options.get(CONF_DOOR_CONTACT):
             taken.add(other.options[CONF_DOOR_CONTACT])
     saved = card.options.get(CONF_DOOR_CONTACT) or None
     found = {
@@ -174,8 +298,8 @@ def sidecars_serving(hass: HomeAssistant, address: str) -> list[str]:
     The one answer to "which Sidecars may carry this lock?". Never raises: a
     card is not ours to break."""
     found: list[str] = []
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        card = getattr(entry, "runtime_data", None)
+    for board in boards(hass):
+        card = board.runtime_data
         here = getattr(card, "locks_here", None)
         source = getattr(card, "source", None)
         if not callable(here) or not is_sidecar(source):

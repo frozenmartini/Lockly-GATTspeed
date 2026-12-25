@@ -17,7 +17,7 @@ from datetime import datetime
 
 from homeassistant.core import HomeAssistant, callback
 
-from .activity import ActivityRecord, describe, is_visible
+from .activity import ActivityRecord, describe, is_visible, record_slot
 from .link import LocklyLink
 from .logbook_eligibility import event_eligible, logbook_eligible
 from .models import LocklyGattspeedConfigEntry
@@ -89,6 +89,9 @@ def _activity_publisher(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry,
         user, message = describe(act.open_type, act.pwd_id, act.event_name,
                                  link.user_names, ours=ours, presser=presser,
                                  credentials=link.credential_names)
+        # The slot the name comes from, on the automation event (rework #108):
+        # `pin_3` never changes with a rename.
+        slot = record_slot(act.open_type, act.pwd_id, link.credential_names, ours=ours)
         time_fired: float | None = None
         stamp = "read"
         # Our command's ack can name a record that is not ours -- the lock
@@ -128,7 +131,8 @@ def _activity_publisher(hass: HomeAssistant, entry: LocklyGattspeedConfigEntry,
         # the lock's. Without either -- the entity disabled or deleted -- the
         # line still reaches Home Assistant's Logbook, under no device.
         data = event_data(hass, entry, link, user=user, message=message,
-                          fields=act.to_log(), stamped_at=stamp, at_record_time=stamp == "record")
+                          fields=act.to_log(), stamped_at=stamp, at_record_time=stamp == "record",
+                          slot=slot)
         if link.record_fires_event(act):
             # A copy: the Logbook row below keeps its own.
             link.dispatch.record(act, dict(data), time_fired, ours)

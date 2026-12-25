@@ -297,8 +297,8 @@ class JamMixin:
     def jam_own_record(self, record: Any) -> bool:
         """Whether `record` is the failed lock's own record: a Bluetooth lock
         record (`APP_LOCKS`) stamped within `JAM_RECORD_WINDOW_S` before our
-        last lock's `failure_0x01` ack. Dispatch hands such a record to no
-        automation type (owner, 2026-12-10); its event and Logbook entry are
+        last lock's `failure_0x01` ack. Dispatch does not hand such a record
+        to the automations (owner, 2026-12-10); its event and Logbook entry are
         unchanged. No ack yet, or no usable stamp: False."""
         ack = self._jam_ack_utc
         if ack is None or getattr(record, "open_type", None) not in APP_LOCKS:

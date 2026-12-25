@@ -216,7 +216,9 @@ class AutolockMixin:
 
     Host methods it calls: `_async_motor` (the motor, `link_motor.py`), once a
     round, with `recheck`; `_begin_work` and `_end_work` (the manager's,
-    `link_manager.py`: every round is work, and keeps the window); `_end_spot_two`
+    `link_manager.py`: every round is work, and keeps the window; its
+    `older_command` property makes every "already locked" check fresh-only,
+    rework #118); `_end_spot_two`
     (`link_queue.py`); `_schedule_log_read`; and, from
     `link_autolock_reasons.py`, `_autolock_bolt_locked`,
     `_autolock_callback_drop` and `_autolock_listen`. It also owns
@@ -284,7 +286,9 @@ class AutolockMixin:
         auto-lock already waiting, which it replaces) returns False, so the
         caller reads the close at once, as with the auto-lock off (rework
         #74). A timer that fires on nothing to do reads
-        the close then (`_read_close_left_to_autolock`).
+        the close then (`_read_close_left_to_autolock`). Neither read runs on
+        an older-command (`0x22`) lock, which reads nothing on a door move
+        (rework #118).
         """
         if is_open:
             self._cancel_autolock("door_opened")
@@ -308,8 +312,9 @@ class AutolockMixin:
         # reaches its `finally` before this returns. So the close's read is
         # left to it here, before the start -- a command that gets no confirm
         # then reads the close as at any other delay (the `0x94` read only,
-        # never a second motor command for it).
-        self._close_read_to_autolock = True
+        # never a second motor command for it). Not on an older-command
+        # lock: it reads nothing on a door move (rework #118).
+        self._close_read_to_autolock = not self.older_command
         self._autolock_fired()
         return True
 
@@ -510,7 +515,8 @@ class AutolockMixin:
         # (Step K1, policy section 2). It is work on the link whatever
         # started it: the idle window's link, another work's, or one it
         # connected for itself. It ends in the manager's finish rule with a
-        # fresh window, as every command does (owner, 2026-11-03: "the rule
+        # fresh window, as every command does (on an older-command lock a
+        # window of 0 s: the link let go at once, rework #118) (owner, 2026-11-03: "the rule
         # needs to be removed. No other lock type can even use it."). On an
         # Apple Home lock that window then ends at our own lock's burst.
         self._begin_work("autolock_round")
@@ -945,7 +951,15 @@ class AutolockMixin:
         False: the door is not a reason (a lock-retry spot with no contact
         configured, Step RT, RT-21). `fresh` True: the bolt is known locked
         only by a fresh read or a burst's flip (`_autolock_locked_fresh`, a
-        lock-retry spot's, RT-24), never by a status of any age."""
+        lock-retry spot's, RT-24), never by a status of any age.
+
+        On an older-command (`0x22`) lock every check is `fresh` (owner,
+        2026-12-18, rework #118 decision C): no read follows its door moves,
+        so a "locked" from an earlier read can be stale by the time the door
+        shuts -- a missed broadcast of a hand unlock -- and skipping on it
+        leaves the door unlocked. The round connects instead, and its own
+        `0x1E` (the nonce's) decides; a lock onto a locked bolt is harmless."""
+        fresh = fresh or self.older_command
         if door and self.door_open is not False:
             # Reopened between the timer firing and this task being scheduled.
             return "door_not_closed"

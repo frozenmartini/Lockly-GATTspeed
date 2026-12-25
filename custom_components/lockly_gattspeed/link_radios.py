@@ -448,23 +448,11 @@ class RadiosMixin:
         self._selected = (route.source, route.name)
 
     def _reachability(self) -> str:
-        """Explain *why* an address is unreachable, when core can tell us.
-
-        Guarded: this diagnostic API is newer than the rest of what this
-        integration touches, and a missing symbol must degrade to a plain
-        message rather than take the whole component down at import time.
-        """
-        try:
-            from homeassistant.components.bluetooth import (  # noqa: PLC0415
-                BluetoothReachabilityIntent,
-                async_address_reachability_diagnostics,
-            )
-        except ImportError:
-            return "no connectable adapter or proxy has seen it recently"
+        """Explain *why* an address is unreachable, as core tells it."""
         try:
             return str(
-                async_address_reachability_diagnostics(
-                    self.hass, self.address, BluetoothReachabilityIntent.CONNECTION
+                bluetooth.async_address_reachability_diagnostics(
+                    self.hass, self.address, bluetooth.BluetoothReachabilityIntent.CONNECTION
                 )
             )
         except Exception as err:  # noqa: BLE001 - diagnostics must never raise

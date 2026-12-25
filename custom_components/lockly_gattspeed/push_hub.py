@@ -14,9 +14,11 @@ module adds no packet, no request and no frame for any lock.
 a lock's token front (`token_cache.py`): that of the first lock, in the order
 they joined, that still has a stored sign-in on the account, asked at each use.
 
-A lock joins when its *Wi-Fi push* option is on and a sign-in is stored (the
-lock's own `_LiveOptions` decides that, as before) and leaves when it would
-have stopped its own listener. The session starts with the first lock to join
+A lock joins when its *Wi-Fi push* option is on and its account has an email
+the push may use -- a stored sign-in, or, with Remember off, the session kept
+past its expiry for the push (rework #113) -- (the lock's own `_LiveOptions`
+decides that, as before) and leaves when it would have stopped its own
+listener. The session starts with the first lock to join
 (or a join that finds the session ended) and stops when the last one leaves.
 
 `HUBS` is a module-level table, like the integration's other per-entry tables,
@@ -256,7 +258,8 @@ class _HubTokens:
         return front.expires_at if front is not None else None
 
     async def async_token(self) -> str:
-        return await self._front().async_token()
+        # The push may use a token kept past its `exp` (rework #113).
+        return await self._front().async_push_token()
 
     async def async_renew(self, refused: str, why: str) -> str:
         return await self._front().async_renew(refused, why)

@@ -8,7 +8,8 @@ When Lockly GATTspeed needs your attention, Home Assistant shows a notice at the
 
 | Notice | Why you see it | What you can do |
 |---|---|---|
-| **Lockly account sign-in stopped working** | Lockly refused your account sign-in. The notice in Settings gives the reason as "wrong password", "account disabled", "account no longer exists", or "sign-in refused". It stays until you sign in again and has no Fix button. | Your locks still work over Bluetooth. To restore Cloud Notifications and name sync for the account, use **Sync names from the Lockly app** as described under *When Lockly refuses the saved sign-in* below. |
+| **Lockly account sign-in stopped working** | Lockly refused the account’s saved sign-in. | Open the [Repairs notice](#when-lockly-refuses-the-saved-sign-in) and sign in once for the account. Bluetooth control continues. |
+| **Sign in to resume Cloud Notifications** | An enabled feed needs a new Lockly session. | Sign in from the Repairs notice. Your Remember preference stays as set. |
 | **{lock}: Lockly notification settings need a change** | The notice in Settings lists only the settings that stop or delay this lock's notifications. You may see "Lock Activity is off", "Lock Activity of own is off", or "HomeKit Unlock Push Notifications is off" (only when the lock reports that it is paired to Apple Home). The notice can also name one power saving setting, such as "Scheduled power saving is on", "Power Saver is on", "Max Power Saver is on", or "Power saving is on". For example, you might see "Lock Activity is off and Power Saver is on". | Open the notice and choose **Correct the settings for me** or **I'll change them in the Lockly app**. Both choices are explained below. |
 | **{lock}: no notifications from the Lockly Cloud Notification Server** | You see this in Settings when the lock has reported its last 3 changes over Wi-Fi without a matching notification from the server. Locking, unlocking and the lock's state still work. Only the person's name on an event or a phone notification can be late or missing. | Open the notice and choose the fix. The steps below explain what the server check can tell you. |
 | **System error. Please try again or contact customer service** | The lock answered "unknown command" three times within an hour. The bell notice shows the lock's name and uses the Lockly app's wording. | This notice never asks you to sign in. It clears the next time the lock accepts its codes at setup. If it keeps coming back, reload the lock or restart Home Assistant. If the lock has had a factory reset, add it again. |
@@ -37,11 +38,16 @@ When re-authentication finishes, you'll see **The lock's codes were updated.** I
 
 ### When Lockly refuses the saved sign-in
 
-If Lockly refuses your saved email address and password hash, you'll find one card in **Repairs** at the top of **Settings**. The card, "Lockly account sign-in stopped working", gives the reason shown in the notices table.
+If Lockly refuses your saved email address and password hash, you'll find one card in **Repairs** at the top of **Settings**. The card, "Lockly account sign-in stopped working", gives Lockly's reason: "wrong password", "account disabled", "account no longer exists" or "sign-in refused".
 
-GATTspeed stops using that sign-in for every lock on the account. Repeated attempts with a refused sign-in can lock the account, so GATTspeed never tries it again. You can still lock and unlock over Bluetooth, and the lock's state still updates. Name sync and Cloud Notifications stop for that account.
+GATTspeed stops using that sign-in for every lock on the account. Repeated attempts with a refused sign-in can lock the account, so GATTspeed never tries it again. You can still lock and unlock over Bluetooth, and the lock's state still updates. Sign in again to import names or resume Cloud Notifications for that account.
 
-To sign in again for all those locks, open the settings of any one of them that is running. A disabled lock or one that hasn't loaded can't do this. Choose **Sync names from the Lockly app** and sign in. GATTspeed saves the new sign-in for the whole account, and the card clears.
+The card points you to **Account settings** so you can sign in again.
+
+1. Select the **Account settings** button at the top of the Lockly GATTspeed integration page or choose **Account settings** from the three-dot menu on a lock's card.
+2. On the **Lockly account sign-in** form, sign in with your Lockly **Email address** and **Password**.
+
+A successful sign-in restores the session for installed locks on the account and clears the card. The account’s [Remember setting](settings.md#account-settings) controls whether GATTspeed also saves reusable credentials.
 
 While the account sign-in is unavailable, GATTspeed also can't use it to fetch new lock codes quietly after a refusal.
 
@@ -101,15 +107,15 @@ If GATTspeed can't connect, try these steps in order.
 2. Close the Lockly app on nearby phones and wait a minute.
 3. Check the **Radio** sensor to see which radio carried the last connection. GATTspeed skips radios that are offline, have no free connections or can't hear the lock, and tries the others.
 
-An ESPHome Bluetooth proxy running a version before 2026.10 can stay busy after GATTspeed gives up on a connection, until the attempt times out on the proxy. If your Home Assistant version is older than 2026.10, its log warns that the lock's heartbeat needs 2026.10 or later with Bluetooth set up. GATTspeed keeps working and tries one radio at a time.
+An ESPHome Bluetooth proxy running a version before 2026.10 can stay busy after GATTspeed gives up on a connection, until the attempt times out on the proxy.
 
 ### When the Lockly app, Apple Home or a hub has the lock
 
-After a command or a read, GATTspeed [keeps its Bluetooth connection for 60 seconds](how-it-works.md#how-long-it-stays-connected) (30 seconds on an older-command lock), then lets go of the lock. The lock has only one connection, so expect the Lockly app to be unable to connect during that time. The reverse also happens: while the Lockly app holds the connection (for example to register a fingerprint), GATTspeed can't hear the lock, for about 3 minutes in that case. A held connection also blocks Apple Home from connecting.
+Your lock accepts just one Bluetooth connection at a time. If the Lockly app, Apple Home or a hub can’t connect while GATTspeed is using the lock, try again once GATTspeed lets go. On an older-command lock, that’s as soon as the work finishes. On a newer-command lock, GATTspeed can [stay connected for another 60 seconds](how-it-works.md#how-long-it-stays-connected) after a command or certain reads.
 
-A Secure Link WiFi Hub or Secure Link with Matter Support connects to the lock to carry out a command from the Lockly app. This takes about 20 seconds, during which other devices couldn't hear the lock.
+If you’re registering a fingerprint in the Lockly app, the app can hold the connection for about 3 minutes. During that time, GATTspeed can’t hear the lock and Apple Home can’t connect.
 
-Keep your hub and the Lockly app. The hub sends its own notifications to your phone for unlocks only. GATTspeed doesn't communicate with the hub or use those notifications.
+A Secure Link WiFi Hub or Secure Link with Matter Support uses the same Bluetooth connection to carry out commands from the Lockly app. Each command takes about 20 seconds. While the hub holds the Bluetooth connection, other devices can’t hear the lock’s broadcast. Keep your hub and the Lockly app for remote control through the app.
 
 ### Command errors
 
@@ -119,13 +125,13 @@ If you see a message after asking the lock to lock or unlock, the [command messa
 
 If an event arrives late or leaves out the person's name, check how [Home Assistant hears about the change](how-it-works.md#how-home-assistant-hears-changes-the-feeds).
 
-1. Check that you have a newer-command lock and that you've set up its own Wi-Fi in the Lockly app. Only then will you see Cloud Notifications in the lock's settings. Older-command locks never use Cloud Notifications. Their changes come through the Bluetooth broadcast.
-2. Check that **Cloud Notifications** is on in the lock's settings and that you have a saved Lockly sign-in. Without a sign-in, Cloud Notifications does nothing even when you've turned it on. Look for the "Lockly account sign-in stopped working" notice.
+1. On a newer-command lock, check that you’ve set up the lock’s own Wi-Fi in the Lockly app. If you have an older-command lock, check the [Bluetooth broadcast](how-it-works.md#bluetooth-broadcast) instead. The remaining cloud checks apply only to newer-command locks.
+2. If your lock supports cloud updates, open **Cloud feed** and check that **Receive cloud updates** is on. You can leave **Remember my Lockly sign-in** off. If **Repairs** shows **Sign in to resume Cloud Notifications** or **Lockly account sign-in stopped working**, open the notice and sign in once for the account.
 3. In the Lockly app, check that *Lock Activity* and *Lock Activity of own* are on and that power saving is off. You can also use the notification settings fix described above. With all notifications off, the lock sends nothing.
 4. Check the lock's time zone in the Lockly app. One known cause is a time zone with daylight saving chosen in the Lockly app on an iPhone (see [Known limits](#known-limits)).
-5. Check whether another lock on your Lockly account has the same name. If it does, GATTspeed ignores Lockly's notifications for both locks and reads each lock to get the person's name.
+5. If two locks on the account share a name, GATTspeed can’t tell which lock the app notification belongs to. It reads the lock’s own record to look for a name. Give each lock a different name in the Lockly app, then [import names from Lockly](settings.md#read-names-from-your-lockly-account).
 
-Even if no notification arrives, GATTspeed [reads the lock a little later](how-it-works.md#cloud-notifications). The state and the [Logbook](using-the-lock.md#the-logbook-sensor) will still show the change, but you'll see it later.
+Even if no notification arrives, GATTspeed [reads the lock a little later](how-it-works.md#cloud-notifications). You'll see the state change later, along with a [Logbook entry](using-the-lock.md#the-logbook-sensor) if the Logbook is on.
 
 ### Other warnings in Home Assistant's log
 
@@ -157,7 +163,7 @@ The Report Log keeps writing until you turn it off. If you restart Home Assistan
 
 If the problem happens while you're first adding the lock, write down the exact message and the steps you took. The Report Log can't record that first setup or its test connection because the lock doesn't have an entry yet. You can copy the relevant lines from Home Assistant's own log under Settings, System, Logs. Read them first because the log doesn't hide personal details.
 
-Once the lock has an entry, the Report Log records signing in again and syncing names while the switch is on. GATTspeed never writes codes to the report.
+Once the lock has an entry, the Report Log records signing in again and importing names while the switch is on. GATTspeed never writes codes to the report.
 
 A test connection started later from an existing lock's settings is recorded too, which is why the readme in the report folder lists setup activity.
 
@@ -220,36 +226,35 @@ The timing results cover the [four feeds](how-it-works.md#how-home-assistant-hea
 
 GATTspeed never talks to the hub, so it works the same with or without one.
 
-If you're a sub-admin for a lock, you'll see it when you sign in only if your account holds its master code.
+If you’re a **Sub Admin** for a lock, you’ll see it when you sign in only if your account has its master code.
 
 GATTspeed never lists a lock unless its Bluetooth name starts with `PGK`, `PGD` or one of the known `LOCKLY` series names.
 
 ### Hubs, camera locks and Apple Home
 
-A Lockly Bluetooth hub has its own connection to the lock. GATTspeed ignores the hub and its phone notifications, which report unlocks only.
+A Lockly Bluetooth hub shares the lock’s one Bluetooth connection with GATTspeed and the Lockly app. The hub sends its own phone notifications for unlocks only. GATTspeed doesn’t use the hub or its notifications.
 
 | Setup or action | What you can expect |
 |---|---|
 | A lock paired to a Secure Link WiFi Hub or Secure Link with Matter Support (`PGH200`, `PGH220`, `PGH230`, `PGH260`) | GATTspeed connects while the hub is idle; setup, locking and unlocking work as usual. |
 | You send a command from the Lockly app through the hub while GATTspeed holds the connection. | The lock takes only one Bluetooth connection at a time. The command may fail or wait. |
-| You unlock at the door while GATTspeed holds the connection and a hub is paired. | The hub may miss the notification to your phone. The hub sends the unlock notification only after GATTspeed lets go (up to 60 seconds after its work, 30 seconds on an older-command lock); an unlock followed by a lock by hand during that time may never be notified. |
+| You unlock at the door while GATTspeed is connected and a hub is paired. | The hub can send the notification only after GATTspeed lets go. If you lock again by hand before then, you may never get the notification. GATTspeed lets go as soon as it finishes on an older-command lock. Only a newer-command lock can stay connected for up to 60 seconds afterwards. |
 | You reset the lock to factory settings and add it to its hub again. | The hub keeps its own copy of the master code, and adding the lock again doesn't refresh it, so the hub may stop sending notifications. |
-| A lock paired to an Apple Home hub (an Apple TV or HomePod) | As the lock's settings explain, GATTspeed waits while the hub is connected. Both the [Home Assistant auto-lock](settings.md#auto-lock-the-home-assistant-auto-lock) and the Logbook can run late. Pairing the lock to Home Assistant's HomeKit Device integration avoids both delays. |
+| A lock paired to an Apple Home hub (an Apple TV or HomePod) | As the lock's settings explain, GATTspeed waits while the hub is connected. This can delay GATTspeed commands, including the [Home Assistant auto-lock](settings.md#auto-lock-the-home-assistant-auto-lock), and the Logbook entry. Pairing directly with Home Assistant’s **HomeKit Device** integration avoids the wait, but you’ll lose **Apple Home Key**. |
 | A lock paired to HomeKit Device | The state changes as soon as the lock announces the change. |
 | A Lockly camera lock (Vision Zeno or Vision Elite) | They use their own hub, which does not use Bluetooth. |
 
 ### Only one connection at a time
 
-The lock accepts one Bluetooth connection at a time. GATTspeed [connects when it has work to do](how-it-works.md#when-gattspeed-connects) and lets go 60 seconds after it finishes (30 seconds on an older-command lock).
+The lock accepts one Bluetooth connection at a time. While GATTspeed [uses the connection](how-it-works.md#when-gattspeed-connects), the lock stops broadcasting and the Lockly app, Apple Home and any Bluetooth hub have to wait.
 
-- While GATTspeed holds the connection, the lock stops broadcasting. The Lockly app on your phone may be unable to connect for up to about a minute after GATTspeed finishes its work. The reverse also happens: while the app holds the connection to register a fingerprint, GATTspeed can't hear the lock for about 3 minutes.
-- While GATTspeed holds the connection, Apple Home's own connections are also blocked.
+GATTspeed lets go of an older-command lock as soon as it finishes. On a newer-command lock, allow up to another minute after a command or certain reads. If you’re using the Lockly app to register a fingerprint, it can be about 3 minutes before GATTspeed hears the lock again.
 
 Before you [add a lock](install-and-setup.md#add-the-lock), close the Lockly app on nearby phones. The setup test also needs the lock's only Bluetooth connection for a few seconds.
 
 ### When a change reaches Home Assistant
 
-If the lock status push is the only way a change reaches Home Assistant, the Logbook entry waits until GATTspeed next reads the lock. That usually happens when GATTspeed reads for another reason or at the end of the 60-second connection window. At the latest, it happens at the 6-minute read. The Apple Home broadcast is different: GATTspeed reads the lock after it on its own, as [How it works](how-it-works.md#apple-home-broadcast) explains, so the 6-minute read is not its limit.
+GATTspeed writes new entries only while the Logbook is on. If the lock status push is the only way a change reaches Home Assistant, the Logbook entry waits until GATTspeed next reads the lock. That usually happens when GATTspeed reads for another reason or at the end of the 60-second connection window. At the latest, it happens at the 6-minute read. The Apple Home broadcast is different: GATTspeed reads the lock after it on its own, as [How it works](how-it-works.md#apple-home-broadcast) explains, so the 6-minute read is not its limit.
 
 For commands from Home Assistant on the newer-command lock, the 10th to 90th percentile range from a person's press to the Logbook entry was 3.6 to 5.9 seconds (median 4.7 seconds). For the Home Assistant auto-lock, the range was 3.65 to 4.65 seconds (median 3.8 seconds). Now and then an entry waits for a later read.
 
@@ -271,7 +276,6 @@ Choosing a zone with daylight saving in the Lockly app on an iPhone can set the 
 
 ### Setup, radios and Home Assistant
 
-- The lock's heartbeat depends on a Bluetooth callback that Home Assistant added in 2026.10. On an older release, GATTspeed keeps working, tries one radio at a time and writes one warning to Home Assistant's log.
 - GATTspeed never cuts off a connection attempt on an ESPHome Bluetooth proxy older than 2026.10. The proxy can stay busy for up to about 20 seconds (the connection library's timeout).
 - You can run several locks in one Home Assistant installation; GATTspeed sets no limit.
 - If the Bluetooth library fails during the setup test connection, you may see Home Assistant's general "unexpected error" on the add screen in place of a GATTspeed message. If GATTspeed can't reach the lock when Home Assistant starts, Home Assistant tries setup again and shows its own "retrying setup" message.

@@ -23,7 +23,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     if is_sidecar_entry(entry):
-        async_add_entities([SidecarReboot(entry.runtime_data)])  # type: ignore[attr-defined]
+        # Each board's under its own row on the Sidecar card.
+        for subentry_id, card in entry.runtime_data.cards.items():  # type: ignore[attr-defined]
+            async_add_entities([SidecarReboot(card)], config_subentry_id=subentry_id)
     elif is_paddock(entry):
         # The development overlay's button, when its session read
         # `paddock_meters: on` at the Paddock's setup; nothing without it.

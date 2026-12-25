@@ -1,21 +1,11 @@
-"""The automation editor's Lockly triggers (owner, 2026-12-10: four types to
-try, each labelled with its letter; the owner picks one after trying them).
-
-- **Lockly A**, one trigger for each thing that happens: "Door unlocked" and
-  "Door locked" (picked by the lock's "Last used by" sensor, with *Who* and
-  *How*), "Phone arrived home", "Phone left home", "Auto Unlock connect
-  press" and "Auto Unlock press" (picked by the phone's Paddock tracker).
-- **Lockly B**, one trigger for everything: "All in one", no target; *What
-  happened*, then *Which lock*, *Which phone*, *How* and *Who*.
-- **Lockly Dispatch Automation** (owner, 2026-12-11): lock and unlock
-  together, picked by the lock's "Last used by" sensor, with *Locked /
-  Unlocked*, *Who* and *How*; the two Auto Unlock presses are in *How*. Its
-  runner adds `method_word`, the *How* as a person reads it, for a TTS
-  action (`{{ trigger.method_word }}`).
+"""The automation editor's Lockly trigger: **Lockly Dispatch Automation**
+(owner, 2026-12-11). Lock and unlock together, picked by the lock's "Last
+operator" sensor, with *Locked / Unlocked*, *Who* and *How*; the two Auto
+Unlock presses are in *How*. Its runner adds `method_word`, the *How* as a
+person reads it, for a TTS action (`{{ trigger.method_word }}`).
 
 A thin shell on purpose: the records and every rule of the matching are in
-`automation_feed.py`. The keys carry no letter, so an automation made during
-the trial keeps working when the labels go.
+`automation_feed.py`.
 """
 
 from __future__ import annotations
@@ -32,33 +22,10 @@ from homeassistant.helpers.target import TargetSelection, async_extract_referenc
 from homeassistant.helpers.trigger import Trigger
 
 from .activity import METHOD_WORDS
-from .automation_feed import (
-    AUTO_UNLOCK_CONNECT_PRESS,
-    AUTO_UNLOCK_PRESS,
-    DOOR_LOCKED,
-    DOOR_UNLOCKED,
-    DOOR_WHATS,
-    NO_NAME,
-    PHONE_ARRIVED,
-    PHONE_LEFT,
-    all_in_one_matches,
-    dispatch_matches,
-    door_matches,
-    listed,
-    phone_matches,
-)
+from .automation_feed import NO_NAME, dispatch_matches, listed
 from .const import AUTOMATION_SIGNAL
 
-_SCHEMA_A = probatio.Schema({
-    probatio.Required(CONF_TARGET): cv.TARGET_FIELDS,
-    probatio.Required(CONF_OPTIONS, default={}): {
-        probatio.Optional("method"): [str],
-        probatio.Optional("person"): probatio.Any(cv.string, [str])},
-})
-
-_SCHEMA_B = probatio.Schema({probatio.Required(CONF_OPTIONS, default={}): dict})
-
-_SCHEMA_DISPATCH = probatio.Schema({
+_SCHEMA = probatio.Schema({
     probatio.Required(CONF_TARGET): cv.TARGET_FIELDS,
     probatio.Required(CONF_OPTIONS, default={}): {
         probatio.Optional("action"): [str],
@@ -71,68 +38,25 @@ _NO_PERSON_METHODS = frozenset({"hardware_autolock", "ha_autolock"})
 NO_PERSON_REFUSED = "Auto lock and hardware have no person: leave Who empty."
 
 
-class _TypeA(Trigger):
-    """Type A: one trigger per thing that happens, on the lock's or the
-    phone's device."""
-
-    what = ""
-
-    @classmethod
-    async def async_validate_config(cls, hass: Any, config: dict) -> dict:
-        return _SCHEMA_A(config)
-
-    def __init__(self, hass: Any, config: Any) -> None:
-        super().__init__(hass, config)
-        self._options = config.options or {}
-        self._target = config.target or {}
-
-    async def async_attach_runner(self, run_action: Any, did_not_trigger: Any = None) -> Any:
-        @callback
-        def _on(record: dict[str, Any]) -> None:
-            if record.get("what") != self.what:
-                return
-            picked = async_extract_referenced_entity_ids(self._hass,
-                                                         TargetSelection(self._target))
-            chosen = picked.referenced | picked.indirectly_referenced
-            if self.what in DOOR_WHATS:
-                ok = door_matches(record, self._options, chosen)
-            else:
-                ok = phone_matches(record, chosen)
-            if ok:
-                run_action(dict(record), self.what.replace("_", " "))
-
-        return async_dispatcher_connect(self._hass, AUTOMATION_SIGNAL, _on)
-
-
-class AllInOne(Trigger):
-    """Type B: one trigger, everything in one form, no target."""
-
-    @classmethod
-    async def async_validate_config(cls, hass: Any, config: dict) -> dict:
-        return _SCHEMA_B(config)
-
-    def __init__(self, hass: Any, config: Any) -> None:
-        super().__init__(hass, config)
-        self._options = config.options or {}
-
-    async def async_attach_runner(self, run_action: Any, did_not_trigger: Any = None) -> Any:
-        @callback
-        def _on(record: dict[str, Any]) -> None:
-            if all_in_one_matches(record, self._options):
-                run_action(dict(record), str(record.get("what", "")).replace("_", " "))
-
-        return async_dispatcher_connect(self._hass, AUTOMATION_SIGNAL, _on)
+def _payload(record: dict[str, Any]) -> dict[str, Any]:
+    """What an automation's trigger variables get of a record: all of it but
+    the former names, which are for matching only (rework #108). The
+    `slot` stays."""
+    return {k: v for k, v in record.items() if k != "former_names"}
 
 
 class DispatchAutomation(Trigger):
     """The Lockly Dispatch Automation trigger (plan 2026-12-11, part 2): lock
-    and unlock together, on the lock's "Last used by" sensor."""
+    and unlock together, on the lock's "Last operator" sensor. That sensor is
+    a diagnostic entity, which Home Assistant leaves out of a device or area
+    target unless asked (`primary_entities_only`, here and in
+    `triggers.yaml`)."""
 
     @classmethod
     async def async_validate_config(cls, hass: Any, config: dict) -> dict:
         """Refused at Save: a *Who* that names someone other than "No name",
         with every *How* chosen an auto-lock, which names nobody."""
-        config = _SCHEMA_DISPATCH(config)
+        config = _SCHEMA(config)
         options = config[CONF_OPTIONS]
         people = listed(options.get("person"))
         methods = listed(options.get("method"))
@@ -150,25 +74,16 @@ class DispatchAutomation(Trigger):
         @callback
         def _on(record: dict[str, Any]) -> None:
             picked = async_extract_referenced_entity_ids(self._hass,
-                                                         TargetSelection(self._target))
+                                                         TargetSelection(self._target),
+                                                         primary_entities_only=False)
             chosen = picked.referenced | picked.indirectly_referenced
             if dispatch_matches(record, self._options, chosen):
-                # The record itself gains no key: the trial's are unchanged.
-                run_action({**record, "method_word": METHOD_WORDS[record["method"]]},
+                # The record itself gains no key.
+                run_action({**_payload(record), "method_word": METHOD_WORDS[record["method"]]},
                            str(record.get("what", "")).replace("_", " "))
 
         return async_dispatcher_connect(self._hass, AUTOMATION_SIGNAL, _on)
 
 
-def _type_a(what: str) -> type[Trigger]:
-    return type(f"TypeA_{what}", (_TypeA,), {"what": what})
-
-
-TYPE_A = (DOOR_UNLOCKED, DOOR_LOCKED, PHONE_ARRIVED, PHONE_LEFT,
-          AUTO_UNLOCK_CONNECT_PRESS, AUTO_UNLOCK_PRESS)
-"""The six keys of type A, each its own trigger."""
-
-
 async def async_get_triggers(hass: Any) -> dict[str, type[Trigger]]:
-    return {**{what: _type_a(what) for what in TYPE_A}, "all_in_one": AllInOne,
-            "dispatch_automation": DispatchAutomation}
+    return {"dispatch_automation": DispatchAutomation}

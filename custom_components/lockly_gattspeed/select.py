@@ -38,8 +38,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     if is_sidecar_entry(entry):
-        card = entry.runtime_data  # type: ignore[attr-defined]
-        async_add_entities([SidecarLock(card)])
+        # Each board's under its own row on the Sidecar card.
+        for subentry_id, card in entry.runtime_data.cards.items():  # type: ignore[attr-defined]
+            async_add_entities([SidecarLock(card)], config_subentry_id=subentry_id)
 
 
 def labels(locks: list[LockChoice]) -> dict[str, LockChoice]:

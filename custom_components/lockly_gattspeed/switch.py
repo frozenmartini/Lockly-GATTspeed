@@ -15,7 +15,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_REPORT_EPISODE
+from .const import CONF_REPORT_EPISODE, LOCK_SETTINGS, component_subentry_id
 from .entity import LocklyEntity
 from .link import LocklyLink
 from .models import LocklyGattspeedConfigEntry
@@ -40,14 +40,16 @@ async def async_setup_entry(
             controller.attach_platform("switch", async_add_entities)
         return
     data = entry.runtime_data
-    async_add_entities([LocklyReportLogSwitch(data.link, entry, data.report)])
+    lock_sub = component_subentry_id(entry, LOCK_SETTINGS)
+    async_add_entities([LocklyReportLogSwitch(data.link, entry, data.report)],
+                       config_subentry_id=lock_sub)
     # Then the development overlay's switches on the lock's device, when there
     # is an overlay with them; nothing on any other install. Found at the
     # call: the package imports nothing of this platform.
     from . import _async_dev_lock_switches  # noqa: PLC0415
 
     if extra := await _async_dev_lock_switches(hass, entry, data.link):
-        async_add_entities(extra)
+        async_add_entities(extra, config_subentry_id=lock_sub)
 
 
 class LocklyReportLogSwitch(LocklyEntity, SwitchEntity):

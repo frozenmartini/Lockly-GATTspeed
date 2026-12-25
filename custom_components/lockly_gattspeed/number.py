@@ -12,6 +12,7 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .const import LOCK_SETTINGS, component_subentry_id
 from .models import LocklyGattspeedConfigEntry
 
 
@@ -26,7 +27,8 @@ async def async_setup_entry(
         from . import _async_dev_lock_numbers  # noqa: PLC0415
 
         if extra := await _async_dev_lock_numbers(hass, entry, link):
-            async_add_entities(extra)
+            async_add_entities(extra, config_subentry_id=component_subentry_id(
+                entry, LOCK_SETTINGS))
     else:
         # Found at the call, as the lock's hook is: a Paddock's numbers.
         from .paddock import add_dev_entities, is_paddock  # noqa: PLC0415
