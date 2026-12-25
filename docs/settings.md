@@ -1,5 +1,205 @@
 # The lock's settings
 
+<!-- toc -->
+**User guide**
+
+<details>
+<summary><b>Getting started</b></summary>
+
+- **[Go to Getting started](user-guide.md):** what Lockly GATTspeed is, what you need and which locks work with it.
+- [What it is](user-guide.md#what-it-is)
+- [What you need](user-guide.md#what-you-need)
+  - [Home Assistant and Bluetooth](user-guide.md#home-assistant-and-bluetooth)
+  - [A Lockly account with access to the lock](user-guide.md#a-lockly-account-with-access-to-the-lock)
+  - [A supported lock](user-guide.md#a-supported-lock)
+  - [Model status](user-guide.md#model-status)
+
+</details>
+
+<details>
+<summary><b>Install and set up</b></summary>
+
+- **[Go to Install and set up](install-and-setup.md):** installing GATTspeed, adding a lock and removing one.
+- [Install](install-and-setup.md#install)
+- [Add the lock](install-and-setup.md#add-the-lock)
+- [If setup stops](install-and-setup.md#if-setup-stops)
+- [What Home Assistant keeps](install-and-setup.md#what-home-assistant-keeps)
+- [Removing a lock](install-and-setup.md#removing-a-lock)
+  - [What removal deletes](install-and-setup.md#what-removal-deletes)
+  - [What removal leaves](install-and-setup.md#what-removal-leaves)
+  - [Adding it again](install-and-setup.md#adding-it-again)
+
+</details>
+
+<details>
+<summary><b>How it works</b></summary>
+
+- **[Go to How it works](how-it-works.md):** how GATTspeed uses the lock's single Bluetooth connection, how it chooses a radio, how the two lock families differ and how Home Assistant hears about changes it didn't make.
+- [How your lock works with Home Assistant](how-it-works.md#how-your-lock-works-with-home-assistant)
+  - [One connection at a time](how-it-works.md#one-connection-at-a-time)
+  - [When GATTspeed connects](how-it-works.md#when-gattspeed-connects)
+  - [How long it stays connected](how-it-works.md#how-long-it-stays-connected)
+  - [Radios: which one carries the connection](how-it-works.md#radios-which-one-carries-the-connection)
+  - [Newer-command locks](how-it-works.md#newer-command-locks)
+  - [Older-command locks](how-it-works.md#older-command-locks)
+- [How Home Assistant hears changes (the feeds)](how-it-works.md#how-home-assistant-hears-changes-the-feeds)
+  - [Door sensor](how-it-works.md#door-sensor)
+  - [Apple Home broadcast](how-it-works.md#apple-home-broadcast)
+  - [Cloud Notifications](how-it-works.md#cloud-notifications)
+  - [Bluetooth broadcast](how-it-works.md#bluetooth-broadcast)
+  - [How long it takes](how-it-works.md#how-long-it-takes)
+
+</details>
+
+<details>
+<summary><b>Using the lock</b></summary>
+
+- **[Go to Using the lock](using-the-lock.md):** locking and unlocking the door, what the lock entity and other entities show, when GATTspeed retries a command and what the messages and Jammed state mean.
+- [Lock and unlock](using-the-lock.md#lock-and-unlock)
+- [What the lock entity shows](using-the-lock.md#what-the-lock-entity-shows)
+- [How long a command takes](using-the-lock.md#how-long-a-command-takes)
+  - [How soon the event and the Logbook entry follow](using-the-lock.md#how-soon-the-event-and-the-logbook-entry-follow)
+- [When a lock does not succeed](using-the-lock.md#when-a-lock-does-not-succeed)
+- [When an unlock does not succeed](using-the-lock.md#when-an-unlock-does-not-succeed)
+- [Older-command locks: a refused one-time value](using-the-lock.md#older-command-locks-a-refused-one-time-value)
+- [Messages](using-the-lock.md#messages)
+- [Jammed](using-the-lock.md#jammed)
+- [Entities](using-the-lock.md#entities)
+  - [The list](using-the-lock.md#the-list)
+  - [The lock](using-the-lock.md#the-lock)
+  - [Link](using-the-lock.md#link)
+  - [Battery](using-the-lock.md#battery)
+  - [Radio](using-the-lock.md#radio)
+  - [Report Log](using-the-lock.md#report-log)
+  - [The Logbook sensor](using-the-lock.md#the-logbook-sensor)
+  - [Show the Logbook on a dashboard](using-the-lock.md#show-the-logbook-on-a-dashboard)
+  - [When an entity is unavailable](using-the-lock.md#when-an-entity-is-unavailable)
+  - [The device page](using-the-lock.md#the-device-page)
+
+</details>
+
+<details open>
+<summary><b>The lock's settings</b> (this page)</summary>
+
+*Choosing a door sensor, the Home Assistant auto-lock delay, your Apple Home pairing, cloud updates, phone notifications, account settings, and the Logbook and its names.*
+
+- [Opening the settings](#opening-the-settings)
+- [Door contact sensor](#door-contact-sensor)
+- [Auto-lock (the Home Assistant auto-lock)](#auto-lock-the-home-assistant-auto-lock)
+- [The hardware auto-lock](#the-hardware-auto-lock)
+- [Apple Home](#apple-home)
+- [Cloud Notifications](#cloud-notifications)
+- [Phone notifications: the Paddock](#phone-notifications-the-paddock)
+  - [Adding the Paddock](#adding-the-paddock)
+  - [Adding a phone](#adding-a-phone)
+  - [What the notification says, and when](#what-the-notification-says-and-when)
+- [Account settings](#account-settings)
+- [Logbook](#logbook)
+  - [Deleting a Lock or Logbook subentry](#deleting-a-lock-or-logbook-subentry)
+  - [Turn the Logbook on or off](#turn-the-logbook-on-or-off)
+  - [Read names from your Lockly account](#read-names-from-your-lockly-account)
+  - [Read the import result](#read-the-import-result)
+  - [Type your own name for a person or credential](#type-your-own-name-for-a-person-or-credential)
+  - [When an import replaces a name you entered](#when-an-import-replaces-a-name-you-entered)
+  - [Where you'll see a new name](#where-youll-see-a-new-name)
+
+</details>
+
+<details>
+<summary><b>Automations and several locks</b></summary>
+
+- **[Go to Automations and several locks](automations.md):** using **Lockly Dispatch Automation**, checking who last used a lock, choosing one lock among several, the Logbook sensor and the event fields.
+- [Choosing when the automation runs](automations.md#choosing-when-the-automation-runs)
+- [Checking who last used the lock](automations.md#checking-who-last-used-the-lock)
+  - [When the phone condition applies](automations.md#when-the-phone-condition-applies)
+- [The event `lockly_gattspeed_event`](automations.md#the-event-lockly_gattspeed_event)
+- [How the Logbook sensor differs from the event](automations.md#how-the-logbook-sensor-differs-from-the-event)
+- [Examples](automations.md#examples)
+  - [Example: who unlocked the door](automations.md#example-who-unlocked-the-door)
+  - [Example: door left unlocked](automations.md#example-door-left-unlocked)
+- [Several locks](automations.md#several-locks)
+  - [One Lockly account](automations.md#one-lockly-account)
+  - [One Lockly home per Home Assistant](automations.md#one-lockly-home-per-home-assistant)
+  - [Cloud Notifications](automations.md#cloud-notifications)
+  - [Radios](automations.md#radios)
+  - [Locks with the same name](automations.md#locks-with-the-same-name)
+  - [Automations for one lock among several](automations.md#automations-for-one-lock-among-several)
+  - [Removing one lock](automations.md#removing-one-lock)
+
+</details>
+
+<details>
+<summary><b>Security and privacy</b></summary>
+
+- **[Go to Security and privacy](security-and-privacy.md):** how GATTspeed protects commands, what Home Assistant stores and what GATTspeed sends to Lockly.
+- [How the lock's messages are protected](security-and-privacy.md#how-the-locks-messages-are-protected)
+- [What Home Assistant stores](security-and-privacy.md#what-home-assistant-stores)
+- [What is sent to Lockly, and when](security-and-privacy.md#what-is-sent-to-lockly-and-when)
+- [How Lockly GATTspeed talks to Lockly](security-and-privacy.md#how-lockly-gattspeed-talks-to-lockly)
+- [Diagnostics and the Report Log](security-and-privacy.md#diagnostics-and-the-report-log)
+
+</details>
+
+<details>
+<summary><b>Troubleshooting and limits</b></summary>
+
+- **[Go to Troubleshooting and limits](troubleshooting-and-limits.md):** what to do when you see a notice, how to sign in again, how to report a problem and the limits.
+- [Notices and troubleshooting](troubleshooting-and-limits.md#notices-and-troubleshooting)
+  - [Every notice, and what to do](troubleshooting-and-limits.md#every-notice-and-what-to-do)
+  - [Signing in again (re-authentication)](troubleshooting-and-limits.md#signing-in-again-re-authentication)
+  - [When Lockly refuses the saved sign-in](troubleshooting-and-limits.md#when-lockly-refuses-the-saved-sign-in)
+  - [The fix for "notification settings need a change"](troubleshooting-and-limits.md#the-fix-for-notification-settings-need-a-change)
+  - [The fix for "no notifications from the Lockly Cloud Notification Server"](troubleshooting-and-limits.md#the-fix-for-no-notifications-from-the-lockly-cloud-notification-server)
+  - [Cannot connect](troubleshooting-and-limits.md#cannot-connect)
+  - [When the Lockly app, Apple Home or a hub has the lock](troubleshooting-and-limits.md#when-the-lockly-app-apple-home-or-a-hub-has-the-lock)
+  - [Command errors](troubleshooting-and-limits.md#command-errors)
+  - [No notifications, or no name on an event](troubleshooting-and-limits.md#no-notifications-or-no-name-on-an-event)
+  - [Other warnings in Home Assistant's log](troubleshooting-and-limits.md#other-warnings-in-home-assistants-log)
+- [Reporting a problem](troubleshooting-and-limits.md#reporting-a-problem)
+  - [Send two things](troubleshooting-and-limits.md#send-two-things)
+  - [Record a Report Log](troubleshooting-and-limits.md#record-a-report-log)
+  - [What is hidden and what is not](troubleshooting-and-limits.md#what-is-hidden-and-what-is-not)
+  - [Download diagnostics](troubleshooting-and-limits.md#download-diagnostics)
+  - [What to put in the issue](troubleshooting-and-limits.md#what-to-put-in-the-issue)
+- [Known limits](troubleshooting-and-limits.md#known-limits)
+  - [Hubs, camera locks and Apple Home](troubleshooting-and-limits.md#hubs-camera-locks-and-apple-home)
+  - [Only one connection at a time](troubleshooting-and-limits.md#only-one-connection-at-a-time)
+  - [When a change reaches Home Assistant](troubleshooting-and-limits.md#when-a-change-reaches-home-assistant)
+  - [Cloud Notifications](troubleshooting-and-limits.md#cloud-notifications)
+  - [Setup, radios and Home Assistant](troubleshooting-and-limits.md#setup-radios-and-home-assistant)
+  - [After a Home Assistant restart](troubleshooting-and-limits.md#after-a-home-assistant-restart)
+  - [Security](troubleshooting-and-limits.md#security)
+
+</details>
+
+<details>
+<summary><b>Supported models</b></summary>
+
+- **[Go to Supported models](supported-models.md):** every supported model with its status (verified, supported or unsupported).
+- [Find your lock by name](supported-models.md#find-your-lock-by-name)
+- [Newer-command locks](supported-models.md#newer-command-locks)
+  - [Lockly Visage Zeno Series](supported-models.md#lockly-visage-zeno-series)
+  - [Lockly Secure Pro Zeno Series](supported-models.md#lockly-secure-pro-zeno-series)
+  - [Lockly PIN Genie Pro Zeno Series](supported-models.md#lockly-pin-genie-pro-zeno-series)
+  - [Lockly Secure Pro Deadbolt (2025)](supported-models.md#lockly-secure-pro-deadbolt-2025)
+  - [Lockly Secure Pro Latch (2025)](supported-models.md#lockly-secure-pro-latch-2025)
+  - [Lockly Vision Zeno Series](supported-models.md#lockly-vision-zeno-series)
+- [Older-command locks](supported-models.md#older-command-locks)
+  - [Lockly Secure Plus Deadbolt](supported-models.md#lockly-secure-plus-deadbolt)
+  - [Lockly Secure Plus Latch](supported-models.md#lockly-secure-plus-latch)
+  - [Lockly Vision Elite](supported-models.md#lockly-vision-elite)
+  - [Lockly Model 7S](supported-models.md#lockly-model-7s)
+  - [Lockly Model 6S](supported-models.md#lockly-model-6s)
+- [Touch locks](supported-models.md#touch-locks)
+  - [Lockly Flex Touch](supported-models.md#lockly-flex-touch)
+  - [Lockly Access Touch](supported-models.md#lockly-access-touch)
+- [If you have a Lockly hub](supported-models.md#if-you-have-a-lockly-hub)
+  - [Lockly Secure Link WiFi Hub](supported-models.md#lockly-secure-link-wifi-hub)
+  - [Lockly Secure Link with Matter Support](supported-models.md#lockly-secure-link-with-matter-support)
+
+</details>
+<!-- /toc -->
+
 ## Opening the settings
 
 1. Go to **Settings → Devices & services → Lockly GATTspeed**. Under your lock's card, Home Assistant shows two subentries, **Lock** and **Logbook**, each with its own gear.
@@ -406,3 +606,10 @@ If you saved a **Who** filter in an automation, you can leave the old name in it
 Each phone has one **Only these people** list for all its selected locks. When one shown name changes to another, GATTspeed replaces the old name on any saved phone list that used it, even if the Paddock isn't running. If another slot on a running lock still shows the old name, the list normally keeps both. If two names swap in the same import, each follows its own slot and the list includes each name only once.
 
 Naming a previously unnamed slot, removing a slot or clearing its only name leaves no pair of names to replace on a phone's list. The phone filter can also match an eligible former name under the same rules as **Who**.
+
+<!-- nav -->
+
+---
+
+Next: [Automations and several locks](automations.md) · [Back to the start of the guide](user-guide.md)
+<!-- /nav -->
