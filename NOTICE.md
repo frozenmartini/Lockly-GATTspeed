@@ -26,10 +26,13 @@ The following materials are **not** licensed under the MIT License:
 - The repository-root `README.md`
 - The Marketplace version of the README, wherever it is kept
 - Every image in this repository, wherever it is kept, including everything in
-  `custom_components/lockly_gattspeed/brand/` and `protected-assets/`
+  `custom_components/lockly_gattspeed/brand/`,
+  `custom_components/lockly_gattspeed/protected_assets/` and `protected-assets/`
 
 The original project materials within these items are Copyright © 2026 frozenmartini. All rights
 reserved.
+
+Release downloads include this notice. There, `brand/` and `protected_assets/` are beside this file.
 
 To the extent the copyright holder owns rights in these materials, permission is granted to
 reproduce, display, and make technical copies of them as reasonably necessary to access, install,
@@ -55,6 +58,9 @@ The project claims only the original expression and modifications contributed by
 It does not claim third-party product designs, names, trademarks, interface designs, or other
 underlying materials that may be depicted or referenced.
 
+Versions before 0.7.0 were published under the MIT License, and copies of files taken from those
+versions keep that license. This notice applies from version 0.7.0 on.
+
 ## Third-Party Materials
 
 Images that show a Lockly product or reproduce part of the Lockly app or Home Assistant interface
@@ -62,6 +68,12 @@ are used for identification and documentation. Lockly, Home Assistant, HACS, and
 names, trademarks, logos, artwork, interfaces, and materials remain the property of their respective
 owners and are not claimed under this notice. No additional rights in those third-party materials
 are granted here.
+
+Some pictures also contain Roboto, Copyright 2011 Google Inc., which keeps its own license, the
+Apache License 2.0. Its full text is in `LICENSE-Roboto.txt`, among the integration's files.
+
+The README's pictures also contain Material Design Icons by Pictogrammers, under the Apache License
+2.0.
 
 Lockly and the Lockly product names are trademarks of their respective owner. This project is
 unofficial and is not affiliated with, authorised by, or endorsed by Lockly.

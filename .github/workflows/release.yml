@@ -90,6 +90,8 @@ jobs:
           ZIP="$(jq -r .filename hacs.json)"
           (cd custom_components/lockly_gattspeed \
             && zip -r -X -q "$GITHUB_WORKSPACE/$ZIP" . -x '__pycache__/*' '*/__pycache__/*')
+          # An install gets only this file, so the license and the notice travel in it too.
+          zip -r -X -q "$ZIP" LICENSE NOTICE.md
 
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
             gh release upload "$TAG" "$ZIP" --clobber
