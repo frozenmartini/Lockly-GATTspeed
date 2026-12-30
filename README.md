@@ -89,7 +89,7 @@ Install **Lockly GATTspeed** from the Marketplace, restart Home Assistant and fo
 
 - A supported Lockly lock
 - Home Assistant 2026.11 or later with Bluetooth enabled
-- A Bluetooth adapter or ESPHome Bluetooth proxy within range of the lock
+- A Bluetooth adapter or ESPHome Bluetooth proxy within range of the lock (ESPHome 2026.10.0 or later recommended for a proxy)
 - A Lockly **Admin** or **Sub Admin** account with access to the lock’s master code
 
 Dispatch and Logbook need updates from the door. [Check requirements and limitations](https://github.com/frozenmartini/Lockly-GATTspeed/blob/main/docs/troubleshooting-and-limits.md).

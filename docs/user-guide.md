@@ -227,7 +227,7 @@ Home Assistant also needs a Bluetooth radio within range of your lock. You can u
 
 GATTspeed chooses a radio that can reach the lock without any setup on your part. If several radios hear the lock, GATTspeed tries up to three at once, starting with the ones that connected fastest before. See [how GATTspeed chooses a radio](how-it-works.md#radios-which-one-carries-the-connection).
 
-A proxy running **ESPHome 2026.10.0 or later** stops trying to connect as soon as GATTspeed tells it to stop. An older proxy still works, but it can stay busy after GATTspeed gives up on a connection, until the attempt times out on the proxy.
+**For a proxy, we recommend ESPHome 2026.10.0 or later.** It stops trying to connect as soon as GATTspeed tells it to stop. An older proxy still works, but it can stay busy after GATTspeed gives up on a connection, until the attempt times out on the proxy.
 
 <a name="a-lockly-account-that-owns-the-lock"></a>
 
