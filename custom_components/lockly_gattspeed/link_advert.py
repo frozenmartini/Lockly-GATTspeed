@@ -139,8 +139,9 @@ class AdvertMixin:
         Stops for an advert switched off, a link that is stopping or a model
         not known yet. An unreadable copy is counted. A copy
         whose number and content were already judged this run does nothing,
-        nor does any further copy of a number whose content changed. A copy
-        of a known number that differs only in byte 1 is judged for that byte
+        nor does any further copy of a number whose content changed; the door
+        in byte 1 and byte 16 are not content (`advert_record.Record`). A copy
+        of a known number that differs only in byte 1's bolt is judged for it
         (a hand action's 1st message); one of another type or slot, or one
         back to its type's own byte 1 after a first copy against it (an older
         copy), is written once and ignored. Otherwise the number is judged
@@ -184,7 +185,7 @@ class AdvertMixin:
                 self._advert_write(record, "ignored", "changed", radio, rssi, quiet_s,
                                    bookmark=bookmark, last_ack=last_ack)
                 return
-            # Only byte 1 differs: a hand action's 1st message (rework #53).
+            # Only byte 1's bolt differs: a hand action's 1st message (rework #53).
             first_flag = known.flag_locked
         heard_max = self._advert_heard_max
         verdict, reason = advert_record.judge(
@@ -328,6 +329,7 @@ class AdvertMixin:
             "action": action, "reason": reason, "optimistic": optimistic,
             "bookmark": bookmark, "last_ack": last_ack, "heard_by": radio,
             "rssi": rssi, "quiet_s": quiet_s, "read": read,
+            "door_open": record.door_open, "last_byte": record.last_byte,
         }
         if dated_by_flag is not None:
             fields["dated_by_flag"] = dated_by_flag

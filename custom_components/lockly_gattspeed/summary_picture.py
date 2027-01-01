@@ -7,7 +7,7 @@ second page (HA Form Lab pages 84 to 89, owner 2026-12-24): a sentence, a fold (
 the timetable for the state shown, and that state's taped note.
 All of it but the controls is pictures, whose words are in `page_words.py`.
 
-The pictures are files in `pictures/`: a timetable for each row a lock can reach (`pictures_for_all()`), shared between
+The pictures are files in `protected_assets/pictures/`: a timetable for each row a lock can reach (`pictures_for_all()`), shared between
 pages, all three of its cells highlighted (owner, 2026-12-24), and one for each text. Their Roboto is their own, so they draw the same on
 every device: a timetable carries a subset of the font, and every other picture draws its letters as shapes, because
 Safari sometimes showed a still picture before its font was ready, without the writing. They are named in `summary_picture_files.py` with a hash of their content so a cached copy is
@@ -28,7 +28,7 @@ from typing import Any
 from .page_words import COLUMNS, FOLD_TITLE, HOW, INTRO, NOT_HEARD, NOTES, SOURCES_HEADING, SWITCH_LABEL
 
 PICTURE_URL = "/lockly_gattspeed/pictures"
-PICTURE_DIR = Path(__file__).parent / "pictures"
+PICTURE_DIR = Path(__file__).parent / "protected_assets" / "pictures"
 _REGISTERED = "lockly_gattspeed_summary_pictures"
 
 # ------------------------------------------------------------------------------------------------ the timings ---
@@ -199,7 +199,7 @@ def fold_placeholders() -> dict[str, str]:
 
 
 async def async_register_pictures(hass: Any) -> None:
-    """Serve `pictures/`, once per Home Assistant run."""
+    """Serve `protected_assets/pictures/`, once per Home Assistant run."""
     if hass.data.get(_REGISTERED):
         return
     from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415

@@ -4,14 +4,20 @@
 **What the record is.** A lock that speaks the older `0x22` command family
 puts 17 bytes in its advertisement under Lockly's company id (`0x0059`): the
 newest record of its own access log that has been advertised yet. Byte 0 is
-`0x10` and byte 16 is `0x16`; byte 1 says whether the bolt is locked (`0x04`)
-or unlocked (`0x05`) after the action the message reports (the lock's newest
-once its queue has caught up); bytes 2-3 are the record's event number, low
-byte first; byte 4 is the user's slot for the method (PIN, fingerprint or
-eBadge; `0xFF` is nobody); byte 5 is how the lock was opened or locked (the
-log's open type); bytes 6-15 are zero. The advertisement carries no clock
-time, so a record is dated by when its copy was heard, or by its hand
-action's 1st message (the link's call).
+`0x10`; byte 1 says whether the bolt is locked (`0x04`, `0x06`) or unlocked
+(`0x05`, `0x07`) after the action the message reports (the lock's newest once
+its queue has caught up); bytes 2-3 are the record's event number, low byte
+first; byte 4 is the user's slot for the method (PIN, fingerprint or eBadge;
+`0xFF` is nobody); byte 5 is how the lock was opened or locked (the log's open
+type); bytes 6-15 are zero; byte 16 is not always the same (below). The
+advertisement carries no clock time, so a record is dated by when its copy was
+heard, or by its hand action's 1st message (the link's call).
+
+**The door in byte 1.** `0x06` and `0x07` are `0x04` and `0x05` while the
+lock's own door sensor reads open (seen on the lock below, its sensor switched
+on without its magnet, 2027-01-01). With the sensor off it is `0x04` or
+`0x05`; a closed door with the sensor on is taken to be the same, not seen
+yet. The door is handed on as `door_open` for the logs; nothing acts on it.
 
 **How the lock sends it** (live captures on the one lock below, rework
 #53). A Bluetooth command (ours, the phone app's, a hub's) is one message:
@@ -24,9 +30,12 @@ Updates leave one at a time, so the advert trails the lock's own log: 3 to
 14 s for a lone action, up to 51 s in a queue (measured).
 
 **What is not known.** It was measured on one lock only (the Secure Plus
-Deadbolt, type 22); every other model is let to try, untested. The slot is one
-byte, so a slot above 254 cannot be told from it. What the lock sends once
-its event number passes 65,535 is not known, and nothing here is built for it.
+Deadbolt, type 22); every other model is let to try, untested. Byte 16 is
+`0x16` on that lock and is `0x55` on a Secure Plus Latch of type 85 (GitHub
+issue #3); what it means is not known. So any byte 16 is read, never checked,
+and handed on as `last_byte` for the logs. The slot is one byte, so a slot
+above 254 cannot be told from it. What the lock sends once its event number
+passes 65,535 is not known, and nothing here is built for it.
 
 **What this module does.** It reads the bytes (`parse`, `unreadable_reason`),
 says what a record's number means against what is already known (`judge`),
@@ -38,7 +47,7 @@ Pure: no Home Assistant import and no relative import.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 COMPANY_ID = 0x0059
 """Lockly's company id in the advertisement's manufacturer data."""
@@ -60,9 +69,10 @@ BOLT = "bolt"
 record is not out yet: show byte 1, take no record (rework #53)."""
 
 _FIRST = 0x10
-_LAST = 0x16
-_LOCKED = 0x04
-_UNLOCKED = 0x05
+_BYTE1 = range(0x04, 0x08)
+"""Byte 1's known values: `_UNLOCKED_BIT` and `_DOOR_OPEN_BIT` on `0x04`."""
+_UNLOCKED_BIT = 0x01
+_DOOR_OPEN_BIT = 0x02
 _NOBODY = 0xFF
 _PWD_ID_NONE = 0xFFFF
 
@@ -75,6 +85,12 @@ class Record:
     slot: int
     open_type: int
     flag_locked: bool
+    door_open: bool = field(default=False, compare=False)
+    """The lock's own door sensor reads open, for the logs only: False is a
+    closed door or no sensor, and two copies that differ in it alone are the
+    same record."""
+    last_byte: int = field(default=0, compare=False)
+    """Byte 16 as heard, for the logs only, compared no more than the door."""
 
     @property
     def pwd_id(self) -> int:
@@ -89,15 +105,14 @@ def _bytes(data: bytes | bytearray | memoryview | None) -> bytes:
 
 def unreadable_reason(data: bytes | bytearray | memoryview | None) -> str:
     """Why `data` is not a record: `"empty"` (no bytes), `"length"` (not 17
-    bytes) or `"layout"` (a fixed byte is wrong). An empty string when it is
-    one."""
+    bytes) or `"layout"` (a fixed byte is wrong; byte 16 is not one). An empty
+    string when it is one."""
     raw = _bytes(data)
     if not raw:
         return "empty"
     if len(raw) != RECORD_LEN:
         return "length"
-    if (raw[0] != _FIRST or raw[16] != _LAST or raw[1] not in (_LOCKED, _UNLOCKED)
-            or any(raw[6:16])):
+    if raw[0] != _FIRST or raw[1] not in _BYTE1 or any(raw[6:16]):
         return "layout"
     return ""
 
@@ -111,7 +126,9 @@ def parse(data: bytes | bytearray | memoryview | None) -> Record | None:
         event_id=int.from_bytes(raw[2:4], "little"),
         slot=raw[4],
         open_type=raw[5],
-        flag_locked=raw[1] == _LOCKED,
+        flag_locked=not raw[1] & _UNLOCKED_BIT,
+        door_open=bool(raw[1] & _DOOR_OPEN_BIT),
+        last_byte=raw[16],
     )
 
 

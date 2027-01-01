@@ -1,7 +1,7 @@
 Roboto font data in this integration's pictures
 
-Each picture in pictures/ carries its own subset of Roboto 2.137, taken from
-Home Assistant's frontend: only the characters that picture draws, with the
+Each picture in protected_assets/pictures/ carries its own subset of Roboto
+2.137, taken from Home Assistant's frontend: only the characters that picture draws, with the
 font's hinting removed. A picture that does not move carries the outlines of
 those characters instead of the font. Roboto is Copyright 2011 Google Inc. All Rights
 Reserved, and is licensed under the Apache License, Version 2.0, whose full
