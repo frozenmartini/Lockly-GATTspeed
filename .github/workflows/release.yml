@@ -16,6 +16,10 @@ name: Draft release
 # authenticated by the automatic token, so there is no third-party action to pin, review or
 # keep updated for fifteen lines of work.
 #
+# A tag with "-beta" in its name is drafted as a pre-release, so the Marketplace offers it only
+# to people who include pre-releases, and everyone else stays on the latest release. A draft
+# already there for such a tag is made one too; any other tag's draft keeps its own setting.
+#
 # ⚠️ Write the notes file and commit it BEFORE cutting the tag, so it rides in the tag's own
 # tree. Doing it the other way round still works - the run falls back to the default branch -
 # but the tag then describes a commit that does not contain its own release notes.
@@ -66,11 +70,19 @@ jobs:
             }
           fi
 
+          case "$TAG" in
+            *-beta*) PRERELEASE=true ;;
+            *) PRERELEASE=false ;;
+          esac
+
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "$TAG" --notes-file "$NOTES"
+            gh release create "$TAG" --draft --prerelease="$PRERELEASE" --title "$TAG" --notes-file "$NOTES"
             echo "::notice::Drafted $TAG. Publish it from the Releases page when ready."
           elif [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
             gh release edit "$TAG" --notes-file "$NOTES"
+            if [ "$PRERELEASE" = "true" ]; then
+              gh release edit "$TAG" --prerelease
+            fi
             echo "::notice::Updated the existing draft for $TAG."
           else
             # Never overwrite notes on a release people can already see - they may have been
